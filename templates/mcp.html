@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% set active = 'mcp' %}
+{% block title %}Milkyway | MCP{% endblock %}
+{% block content %}
+<header class="top-bar">
+    <div><h1>MCP Connections</h1><p class="subtitle">Model Context Protocol endpoints</p></div>
+</header>
+
+<div class="panel" style="margin-bottom:24px;">
+    <div class="panel-header"><h3>Add MCP Connection</h3></div>
+    <div class="panel-body">
+        <form method="POST" action="/mcp/add" class="form-grid">
+            <div class="form-group"><label>Name *</label><input type="text" name="name" required placeholder="e.g. Local MCP Server"></div>
+            <div class="form-group"><label>Endpoint</label><input type="text" name="endpoint" placeholder="stdio:// or sse://..."></div>
+            <div class="form-group full"><button type="submit" class="btn-primary">Add Connection</button></div>
+        </form>
+    </div>
+</div>
+
+<div class="stats-grid">
+    {% for c in connections %}
+    <div class="stat-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <h3 style="font-size:17px;">{{ c.name }}</h3>
+            <span class="tag" style="{% if c.status=='connected' %}background:#dcfce7;color:#16a34a;{% else %}background:#fee2e2;color:#dc2626;{% endif %}">{{ c.status }}</span>
+        </div>
+        <p style="color:#7c7590;font-size:13px;margin-bottom:14px;">{{ c.endpoint or 'No endpoint' }}</p>
+        <div style="display:flex;gap:10px;">
+            <a href="/mcp/toggle/{{ c.id }}" class="btn-dark" style="text-decoration:none;font-size:12px;">
+                {% if c.status=='connected' %}Disconnect{% else %}Connect{% endif %}
+            </a>
+            <a href="/mcp/delete/{{ c.id }}" class="delete-btn" onclick="return confirm('Remove?')">Remove</a>
+        </div>
+    </div>
+    {% else %}<div class="empty-state"><p>No MCP connections</p></div>{% endfor %}
+</div>
+{% endblock %}

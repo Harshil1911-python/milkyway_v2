@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% set active = 'knowledge' %}
+{% block title %}Milkyway | Knowledge{% endblock %}
+{% block content %}
+<header class="top-bar">
+    <div><h1>Knowledge Base</h1><p class="subtitle">Long-term facts and reference knowledge</p></div>
+</header>
+
+<div class="panel" style="margin-bottom:24px;">
+    <div class="panel-header"><h3>Add Knowledge Entry</h3></div>
+    <div class="panel-body">
+        <form method="POST" action="/knowledge/add" class="form-grid">
+            <div class="form-group"><label>Title *</label><input type="text" name="title" required></div>
+            <div class="form-group"><label>Tags</label><input type="text" name="tags" placeholder="mcp, ai, vectors"></div>
+            <div class="form-group full"><label>Content</label><textarea name="content" rows="4"></textarea></div>
+            <div class="form-group full"><button type="submit" class="btn-primary">Save Entry</button></div>
+        </form>
+    </div>
+</div>
+
+<div class="panel">
+    <div class="panel-header"><h3>All Entries ({{ items|length }})</h3></div>
+    <div class="panel-body">
+        {% for item in items %}
+        <div class="memory-item">
+            <div class="memory-info">
+                <h4>{{ item.title }}</h4>
+                <p>{{ item.content }}</p>
+                <div class="memory-meta">
+                    {% if item.tags %}<span class="tag">{{ item.tags }}</span>{% endif %}
+                    <span class="time-tag">{{ item.created_at }}</span>
+                    <a href="/knowledge/delete/{{ item.id }}" class="delete-btn" onclick="return confirm('Delete?')">Delete</a>
+                </div>
+            </div>
+        </div>
+        {% else %}<div class="empty-state"><p>No knowledge entries yet</p></div>{% endfor %}
+    </div>
+</div>
+{% endblock %}

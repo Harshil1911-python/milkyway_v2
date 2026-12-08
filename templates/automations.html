@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% set active = 'automations' %}
+{% block title %}Milkyway | Automations{% endblock %}
+{% block content %}
+<header class="top-bar">
+    <div><h1>Automations</h1><p class="subtitle">Rules that run automatically on context events</p></div>
+</header>
+
+<div class="panel" style="margin-bottom:24px;">
+    <div class="panel-header"><h3>Create Automation</h3></div>
+    <div class="panel-body">
+        <form method="POST" action="/automations/add" class="form-grid">
+            <div class="form-group"><label>Name *</label><input type="text" name="name" required></div>
+            <div class="form-group"><label>Trigger</label>
+                <select name="trigger_type">
+                    <option value="new_conversation">New Conversation</option>
+                    <option value="schedule">Schedule</option>
+                    <option value="manual">Manual</option>
+                    <option value="memory_added">Memory Added</option>
+                </select>
+            </div>
+            <div class="form-group full"><label>Action</label><input type="text" name="action" placeholder="e.g. save_to_memories, push_context"></div>
+            <div class="form-group full"><button type="submit" class="btn-primary">Create</button></div>
+        </form>
+    </div>
+</div>
+
+<div class="stats-grid">
+    {% for a in items %}
+    <div class="stat-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <h3 style="font-size:17px;">{{ a.name }}</h3>
+            <span class="tag" style="{% if a.status=='active' %}background:#dcfce7;color:#16a34a;{% else %}background:#fef3c7;color:#b45309;{% endif %}">{{ a.status }}</span>
+        </div>
+        <p style="color:#7c7590;font-size:13px;margin-bottom:6px;">Trigger: <strong>{{ a.trigger_type }}</strong></p>
+        <p style="color:#7c7590;font-size:13px;margin-bottom:14px;">Action: <strong>{{ a.action }}</strong></p>
+        <div style="display:flex;gap:10px;">
+            <a href="/automations/toggle/{{ a.id }}" class="btn-dark" style="text-decoration:none;font-size:12px;">{% if a.status=='active' %}Pause{% else %}Activate{% endif %}</a>
+            <a href="/automations/delete/{{ a.id }}" class="delete-btn" onclick="return confirm('Delete?')">Delete</a>
+        </div>
+    </div>
+    {% else %}<div class="empty-state"><p>No automations yet</p></div>{% endfor %}
+</div>
+{% endblock %}

@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% set active = 'history' %}
+{% block title %}Milkyway | History{% endblock %}
+{% block content %}
+<header class="top-bar">
+    <div><h1>History & Versions</h1><p class="subtitle">Full activity timeline</p></div>
+</header>
+
+<div class="panel">
+    <div class="panel-header"><h3>Activity Log</h3></div>
+    <div class="panel-body activity-list">
+        {% for act in activities %}
+        <div class="activity-item">
+            <div class="activity-dot"></div>
+            <div class="activity-content">
+                <p><strong>{{ act.action }}</strong> — {{ act.details }}</p>
+                <span class="time">{{ act.created_at }}</span>
+            </div>
+        </div>
+        {% else %}<div class="empty-state"><p>No activity yet</p></div>{% endfor %}
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% set active = 'playground' %}
+{% block title %}Milkyway | Playground{% endblock %}
+{% block content %}
+<div class="playground-page">
+  <header class="top-bar">
+    <div>
+      <h1>Playground</h1>
+      <p class="subtitle">Chat with your memories across models. Connect an API key to run live.</p>
+    </div>
+  </header>
+
+  <div class="playground-layout">
+    <section class="pg-main panel">
+      <div class="pg-tabs">
+        <button type="button" class="pg-tab active" data-tab="chat">Chat</button>
+        <button type="button" class="pg-tab" data-tab="search">Search</button>
+        <span class="pg-spacer"></span>
+        <button type="button" class="btn-secondary pg-api-btn" id="openApiKeyModal">Use your API key</button>
+      </div>
+
+      <div class="pg-stage" id="pgStage">
+        <div class="pg-hero">
+          <div class="pg-hero-icon">
+            <img src="{{ url_for('static', filename='logo-icon.png') }}" alt="">
+          </div>
+          <h2>See what Milkyway can do</h2>
+          <p class="muted">Ask anything grounded in your shared memory store.</p>
+        </div>
+
+        <div class="pg-composer">
+          <textarea id="pgInput" rows="2" placeholder="Message your memory…"></textarea>
+          <div class="pg-composer-bar">
+            <div class="pg-model-wrap">
+              <select id="pgModel">
+                <option value="claude-sonnet">Claude Sonnet</option>
+                <option value="claude-opus">Claude Opus</option>
+                <option value="gpt-4o">GPT-4o</option>
+                <option value="gpt-4.1">GPT-4.1</option>
+                <option value="grok-2">Grok 2</option>
+                <option value="gemini-2">Gemini 2</option>
+                <option value="deepseek">DeepSeek</option>
+              </select>
+              <select id="pgMode">
+                <option value="agentic">Agentic</option>
+                <option value="auto">Auto-search</option>
+                <option value="direct">Direct</option>
+              </select>
+            </div>
+            <button type="button" class="btn-primary pg-send" id="pgSend" title="Send">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="pg-suggestions">
+          <button type="button" class="pg-chip" data-prompt="What do you know about me?">What do you know about me?</button>
+          <button type="button" class="pg-chip" data-prompt="What have I been working on?">What have I been working on?</button>
+          <button type="button" class="pg-chip" data-prompt="Summarize my recent memories">Summarize my recent memories</button>
+        </div>
+
+        <div class="pg-messages" id="pgMessages" hidden></div>
+      </div>
+    </section>
+
+    <aside class="pg-side panel">
+      <div class="panel-header">
+        <h3>Memory settings</h3>
+        <button type="button" class="btn-secondary" id="pgReset" style="padding:6px 10px;font-size:12px;">Reset</button>
+      </div>
+      <div class="pg-side-body">
+        <label class="pg-field-label">Mode</label>
+        <div class="theme-switch pg-mode-switch">
+          <button type="button" class="active" data-mode="agentic">Agentic</button>
+          <button type="button" data-mode="auto">Auto-search</button>
+        </div>
+
+        <label class="pg-field-label">Results</label>
+        <div class="pg-stepper">
+          <button type="button" id="resMinus">−</button>
+          <span id="resVal">10</span>
+          <button type="button" id="resPlus">+</button>
+        </div>
+
+        <label class="pg-field-label">Include in results</label>
+        <label class="pg-check"><input type="checkbox" checked> Related memories</label>
+        <label class="pg-check"><input type="checkbox" checked> Source documents</label>
+
+        <div class="pg-side-stat">
+          <span>Memories available</span>
+          <strong>{{ total_memories }}</strong>
+        </div>
+
+        <div class="pg-recent">
+          <div class="pg-field-label">Recent context</div>
+          {% for m in recent_memories %}
+          <div class="pg-recent-item">
+            <strong>{{ m.title }}</strong>
+            <span>{{ m.source_ai }} · {{ m.project }}</span>
+          </div>
+          {% else %}
+          <p class="muted">No memories yet.</p>
+          {% endfor %}
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<div class="modal-overlay" id="apiKeyModal">
+  <div class="modal">
+    <h2>API key</h2>
+    <p class="muted" style="margin-bottom:12px;">Stored only in this browser. Used for Playground requests.</p>
+    <div class="form-group" style="margin-bottom:12px;">
+      <label>Provider</label>
+      <select id="apiProvider">
+        <option value="openai">OpenAI</option>
+        <option value="anthropic">Anthropic</option>
+        <option value="xai">xAI (Grok)</option>
+        <option value="google">Google</option>
+        <option value="custom">Custom</option>
+      </select>
+    </div>
+    <div class="form-group" style="margin-bottom:12px;">
+      <label>API key</label>
+      <input type="password" id="apiKeyInput" placeholder="sk-…">
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn-cancel" id="cancelApiKey">Cancel</button>
+      <button type="button" class="btn-primary" id="saveApiKey">Save</button>
+    </div>
+  </div>
+</div>
+{% endblock %}

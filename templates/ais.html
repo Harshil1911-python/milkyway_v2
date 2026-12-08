@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% set active = 'ais' %}
+{% block title %}Milkyway | Connected AIs{% endblock %}
+{% block content %}
+<header class="top-bar">
+    <div><h1>Connected AIs</h1><p class="subtitle">Manage AI models connected via MCP</p></div>
+</header>
+
+<div class="panel" style="margin-bottom:24px;">
+    <div class="panel-header"><h3>Connect New AI</h3></div>
+    <div class="panel-body">
+        <form method="POST" action="/ais/add" class="form-grid">
+            <div class="form-group"><label>AI Name *</label><input type="text" name="name" required placeholder="e.g. Claude, Grok"></div>
+            <div class="form-group"><label>&nbsp;</label><button type="submit" class="btn-primary">Connect AI</button></div>
+        </form>
+    </div>
+</div>
+
+<div class="stats-grid">
+    {% for ai in ais %}
+    <div class="stat-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+            <h3 style="font-size:18px;">{{ ai.name }}</h3>
+            <span class="tag" style="{% if ai.status=='online' %}background:#dcfce7;color:#16a34a;{% else %}background:#fee2e2;color:#dc2626;{% endif %}">{{ ai.status }}</span>
+        </div>
+        <p style="color:#9b95ad;font-size:13px;margin-bottom:14px;">{% if ai.last_sync %}Last sync: {{ ai.last_sync }}{% else %}Never synced{% endif %}</p>
+        <a href="/ais/toggle/{{ ai.id }}" class="btn-dark" style="display:inline-block;text-decoration:none;">
+            {% if ai.status=='online' %}Set Offline{% else %}Set Online{% endif %}
+        </a>
+    </div>
+    {% else %}<div class="empty-state"><p>No AIs connected</p></div>{% endfor %}
+</div>
+{% endblock %}

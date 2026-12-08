@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Authorize Milkyway MCP</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: linear-gradient(145deg, #f4f2f8 0%, #e8e0ff 100%);
+      color: #1e1b2e;
+    }
+    .card {
+      width: 100%; max-width: 400px; background: #fff; border-radius: 16px;
+      box-shadow: 0 12px 40px rgba(124, 92, 252, 0.15); padding: 32px;
+    }
+    h1 { margin: 0 0 4px; font-size: 1.35rem; }
+    .sub { color: #6b7280; font-size: 0.9rem; margin-bottom: 24px; }
+    label { display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 6px; }
+    input {
+      width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 8px;
+      font-size: 1rem; margin-bottom: 16px;
+    }
+    input:focus { outline: 2px solid #7c5cfc; border-color: transparent; }
+    button {
+      width: 100%; padding: 12px; border: none; border-radius: 8px;
+      background: #7c5cfc; color: #fff; font-weight: 600; font-size: 1rem; cursor: pointer;
+    }
+    button:hover { background: #6d4eef; }
+    .error {
+      background: #fef2f2; color: #b91c1c; padding: 10px 12px; border-radius: 8px;
+      font-size: 0.9rem; margin-bottom: 16px;
+    }
+    .hint { margin-top: 16px; font-size: 0.8rem; color: #9ca3af; text-align: center; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Connect to Milkyway</h1>
+    <p class="sub">{{ client_name }} wants access to your shared memory.</p>
+    {% if error %}
+    <div class="error">{{ error }}</div>
+    {% endif %}
+    <form method="post" action="/oauth/authorize">
+      <input type="hidden" name="client_id" value="{{ client_id }}" />
+      <input type="hidden" name="redirect_uri" value="{{ redirect_uri }}" />
+      <input type="hidden" name="state" value="{{ state }}" />
+      <input type="hidden" name="scope" value="{{ scope }}" />
+      <input type="hidden" name="code_challenge" value="{{ code_challenge }}" />
+      <input type="hidden" name="code_challenge_method" value="{{ code_challenge_method }}" />
+      <input type="hidden" name="response_type" value="{{ response_type }}" />
+      <label for="email">Email</label>
+      <input id="email" name="email" type="email" required autocomplete="username" placeholder="admin@milkyway.local" />
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" required autocomplete="current-password" />
+      <button type="submit">Authorize</button>
+    </form>
+    <p class="hint">Default: admin@milkyway.local / admin123<br/>Change via MILKYWAY_ADMIN_EMAIL / MILKYWAY_ADMIN_PASSWORD</p>
+  </div>
+</body>
+</html>

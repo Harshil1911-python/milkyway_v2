@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% set active = 'settings' %}
+{% block title %}Milkyway | Settings{% endblock %}
+{% block content %}
+<header class="top-bar">
+    <div>
+        <h1>Settings</h1>
+        <p class="subtitle">Appearance, data, and preferences</p>
+    </div>
+</header>
+
+<div class="panel" style="margin-bottom:16px;">
+    <div class="panel-header"><h3>Appearance</h3></div>
+    <div class="panel-body" style="padding:18px;">
+        <p style="color:var(--text-secondary);margin-bottom:12px;font-size:13.5px;">Choose light or dark mode. Saved on this device.</p>
+        <div class="theme-switch">
+            <button type="button" data-theme-option="light">☀️ Light</button>
+            <button type="button" data-theme-option="dark">🌙 Dark</button>
+        </div>
+        <p style="color:var(--text-muted);margin-top:14px;font-size:12.5px;">
+            Shortcuts: <strong>⌘/Ctrl+K</strong> search · <strong>⌘/Ctrl+B</strong> sidebar · <strong>Esc</strong> close
+        </p>
+    </div>
+</div>
+
+<div class="panel" style="margin-bottom:16px;">
+    <div class="panel-header"><h3>Data</h3></div>
+    <div class="panel-body" style="padding:18px;">
+        <p style="color:var(--text-secondary);margin-bottom:12px;font-size:13.5px;">SQLite is shared by the dashboard and MCP tools.</p>
+        <button class="btn-dark" type="button" onclick="alert('Export coming soon')">Export JSON</button>
+    </div>
+</div>
+
+<div class="panel">
+    <div class="panel-header"><h3>About</h3></div>
+    <div class="panel-body" style="padding:18px;">
+        <p style="color:var(--text-secondary);line-height:1.6;font-size:13.5px;">
+            <strong>Milkyway</strong> — Shared memory for AIs via MCP<br>
+            Version 0.2.0 · Flask + MCP Streamable HTTP
+        </p>
+    </div>
+</div>
+{% endblock %}

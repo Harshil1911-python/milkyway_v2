@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% set active = '' %}
+{% block title %}Milkyway | Search{% endblock %}
+{% block content %}
+<header class="top-bar">
+    <div>
+        <h1>Search Results</h1>
+        <p class="subtitle">{% if q %}Results for "{{ q }}"{% else %}Type something in the search bar{% endif %}</p>
+    </div>
+</header>
+
+{% if not q %}
+<div class="empty-state"><p>Enter a query above to search across memories, documents, knowledge and projects.</p></div>
+{% else %}
+
+{% if memories %}
+<div class="panel" style="margin-bottom:20px;">
+    <div class="panel-header"><h3>Memories ({{ memories|length }})</h3></div>
+    <div class="panel-body">
+        {% for mem in memories %}
+        <div class="memory-item">
+            <div class="memory-info">
+                <h4>{{ mem.title }}</h4>
+                <p>{{ mem.content[:120] }}{% if mem.content|length > 120 %}...{% endif %}</p>
+                <div class="memory-meta">
+                    <span class="tag">{{ mem.source_ai }}</span>
+                    <span class="project-tag">{{ mem.project }}</span>
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+
+{% if documents %}
+<div class="panel" style="margin-bottom:20px;">
+    <div class="panel-header"><h3>Documents ({{ documents|length }})</h3></div>
+    <div class="panel-body">
+        {% for doc in documents %}
+        <div class="memory-item">
+            <div class="memory-info">
+                <h4>{{ doc.title }}</h4>
+                <p>{{ doc.content[:120] }}{% if doc.content|length > 120 %}...{% endif %}</p>
+                <div class="memory-meta">
+                    <span class="tag">{{ doc.file_type }}</span>
+                    <span class="project-tag">{{ doc.project }}</span>
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+
+{% if knowledge %}
+<div class="panel" style="margin-bottom:20px;">
+    <div class="panel-header"><h3>Knowledge ({{ knowledge|length }})</h3></div>
+    <div class="panel-body">
+        {% for item in knowledge %}
+        <div class="memory-item">
+            <div class="memory-info">
+                <h4>{{ item.title }}</h4>
+                <p>{{ item.content[:120] }}{% if item.content|length > 120 %}...{% endif %}</p>
+                <div class="memory-meta">{% if item.tags %}<span class="tag">{{ item.tags }}</span>{% endif %}</div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+
+{% if projects %}
+<div class="panel" style="margin-bottom:20px;">
+    <div class="panel-header"><h3>Projects ({{ projects|length }})</h3></div>
+    <div class="panel-body">
+        {% for p in projects %}
+        <div class="memory-item">
+            <div class="memory-info">
+                <h4>{{ p.name }}</h4>
+                <p>{{ p.description or 'No description' }}</p>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+
+{% if not memories and not documents and not knowledge and not projects %}
+<div class="empty-state"><p>No results found for "{{ q }}"</p></div>
+{% endif %}
+
+{% endif %}
+{% endblock %}

@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% set active = 'memories' %}
+{% block title %}Milkyway | Memory{% endblock %}
+{% block content %}
+<div class="memories-page">
+  <header class="memory-space-header">
+    <div class="memory-space-left">
+      <div class="memory-brand-icon">
+        <img src="{{ url_for('static', filename='memory-network.svg') }}" alt="">
+      </div>
+      <div>
+        <h1>Memory Space</h1>
+        <p class="subtitle">Your Memory across Milkyway</p>
+      </div>
+    </div>
+    <div class="total-memory-pill">
+      <span class="label">Total memory</span>
+      <strong>{{ memories|length }}</strong>
+    </div>
+  </header>
+
+  <div class="memory-split">
+    <!-- Memory panel -->
+    <section class="memory-panel panel">
+      <div class="panel-header">
+        <h3>Memory</h3>
+        <span class="muted">{{ memories|length }} saved</span>
+      </div>
+      <div class="panel-body memory-panel-body">
+        <form method="POST" action="/memories/add" class="form-grid memory-add-form">
+          <div class="form-group full">
+            <label>Title *</label>
+            <input type="text" name="title" required placeholder="e.g. Prefer dark mode and concise answers">
+          </div>
+          <div class="form-group">
+            <label>Source AI</label>
+            <select name="source_ai">
+              <option>Claude</option><option>Grok</option><option>GPT-4</option><option>Gemini</option><option>Manual</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Namespace</label>
+            <select name="namespace">
+              {% for ns in namespaces %}
+              <option value="{{ ns.name }}">{{ ns.name }}</option>
+              {% else %}
+              <option>General</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Project</label>
+            <select name="project">
+              {% for p in projects %}
+              <option value="{{ p.name }}">{{ p.name }}</option>
+              {% else %}
+              <option>General</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="form-group full">
+            <label>Content</label>
+            <textarea name="content" rows="4" placeholder="Write the memory content…"></textarea>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn-primary">Save memory</button>
+          </div>
+        </form>
+
+        <div class="memory-list-compact">
+          <div class="section-head"><h2>Recent</h2></div>
+          {% for mem in memories[:12] %}
+          <article class="memory-card">
+            <div class="memory-card-top">
+              <h4>{{ mem.title }}</h4>
+              <a href="/memories/delete/{{ mem.id }}" class="btn-icon-danger" title="Delete" data-full-reload onclick="return confirm('Delete this memory?')">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+              </a>
+            </div>
+            {% if mem.content %}<div class="memory-card-body">{{ mem.content }}</div>{% endif %}
+            <div class="memory-card-meta">
+              <span class="chip ai">{{ mem.source_ai or 'Unknown' }}</span>
+              {% if mem.namespace %}<span class="chip project">{{ mem.namespace }}</span>
+              {% elif mem.project %}<span class="chip project">{{ mem.project }}</span>{% endif %}
+              <span class="chip time">{{ mem.created_at }}</span>
+            </div>
+          </article>
+          {% else %}
+          <div class="empty-state">
+            <img src="{{ url_for('static', filename='memory-network.svg') }}" class="empty-network" alt="">
+            <p>No memories yet</p>
+            <span>Add your first memory using the form above.</span>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+    </section>
+
+    <!-- Namespace panel -->
+    <section class="namespace-panel panel">
+      <div class="panel-header">
+        <h3>Namespaces</h3>
+        <span class="muted">Organize by person, task, topic…</span>
+      </div>
+      <div class="panel-body">
+        <form method="POST" action="/namespaces/add" class="ns-add-form">
+          <div class="form-group">
+            <label>Name *</label>
+            <input type="text" name="name" required placeholder="e.g. Alice, Sprint 12, Research">
+          </div>
+          <div class="form-group">
+            <label>Type</label>
+            <select name="kind">
+              <option value="person">Person</option>
+              <option value="task">Task</option>
+              <option value="topic">Topic</option>
+              <option value="project">Project</option>
+              <option value="general">General</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Description</label>
+            <input type="text" name="description" placeholder="Optional note">
+          </div>
+          <button type="submit" class="btn-primary" style="width:100%;">Add namespace</button>
+        </form>
+
+        <div class="ns-list">
+          {% for ns in namespaces %}
+          <div class="ns-card">
+            <div class="ns-card-top">
+              <div>
+                <strong>{{ ns.name }}</strong>
+                <span class="chip">{{ ns.kind }}</span>
+              </div>
+              <a href="/namespaces/delete/{{ ns.id }}" class="btn-icon-danger" title="Delete" data-full-reload onclick="return confirm('Delete namespace?')">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+              </a>
+            </div>
+            {% if ns.description %}<p class="ns-desc">{{ ns.description }}</p>{% endif %}
+          </div>
+          {% else %}
+          <p class="muted" style="padding:12px 0;">No namespaces yet. Create one to organize memories by person, task, or topic.</p>
+          {% endfor %}
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}

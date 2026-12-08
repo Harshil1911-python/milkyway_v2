@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% set active = 'privacy' %}
+{% block title %}Milkyway | Privacy{% endblock %}
+{% block content %}
+<header class="top-bar">
+    <div><h1>Privacy & Access</h1><p class="subtitle">Control who can read and write your context</p></div>
+</header>
+
+<div class="panel" style="margin-bottom:20px;">
+    <div class="panel-header"><h3>Data Location</h3></div>
+    <div class="panel-body">
+        <p style="color:#5b5670;line-height:1.6;">All data is stored <strong>locally</strong> in SQLite on your machine.<br>
+        No context is sent to any cloud by default. Only the AIs you explicitly connect via MCP can access it.</p>
+    </div>
+</div>
+
+<div class="panel" style="margin-bottom:20px;">
+    <div class="panel-header"><h3>Access Control</h3></div>
+    <div class="panel-body">
+        <div class="memory-item"><div class="memory-info"><h4>Local only</h4><p>Dashboard and MCP server run on localhost. Nothing is exposed publicly.</p></div></div>
+        <div class="memory-item"><div class="memory-info"><h4>MCP permissions</h4><p>Each connected AI only sees the tools you expose (save / recall / search).</p></div></div>
+        <div class="memory-item"><div class="memory-info"><h4>Export & Delete</h4><p>You can export or wipe the entire database at any time from Settings.</p></div></div>
+    </div>
+</div>
+
+<div class="panel">
+    <div class="panel-header"><h3>Danger Zone</h3></div>
+    <div class="panel-body">
+        <p style="color:#9b95ad;margin-bottom:14px;">These actions cannot be undone.</p>
+        <button class="btn-dark" style="background:#dc2626;" onclick="alert('Coming soon: full database wipe')">Delete All Data</button>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% set active = 'documents' %}
+{% block title %}Milkyway | Documents{% endblock %}
+{% block content %}
+<header class="top-bar">
+    <div><h1>Documents</h1><p class="subtitle">Files and notes attached to your workspace</p></div>
+</header>
+
+<div class="panel" style="margin-bottom:24px;">
+    <div class="panel-header"><h3>Add Document</h3></div>
+    <div class="panel-body">
+        <form method="POST" action="/documents/add" class="form-grid">
+            <div class="form-group"><label>Title *</label><input type="text" name="title" required></div>
+            <div class="form-group"><label>Type</label>
+                <select name="file_type"><option>text</option><option>markdown</option><option>pdf</option><option>code</option></select>
+            </div>
+            <div class="form-group"><label>Project</label>
+                <select name="project">
+                    {% for p in projects %}<option value="{{ p.name }}">{{ p.name }}</option>{% else %}<option>General</option>{% endfor %}
+                </select>
+            </div>
+            <div class="form-group full"><label>Content</label><textarea name="content" rows="4"></textarea></div>
+            <div class="form-group full"><button type="submit" class="btn-primary">Save Document</button></div>
+        </form>
+    </div>
+</div>
+
+<div class="panel">
+    <div class="panel-header"><h3>All Documents ({{ documents|length }})</h3></div>
+    <div class="panel-body">
+        {% for doc in documents %}
+        <div class="memory-item">
+            <div class="memory-info">
+                <h4>{{ doc.title }}</h4>
+                <p>{{ doc.content[:120] }}{% if doc.content|length > 120 %}...{% endif %}</p>
+                <div class="memory-meta">
+                    <span class="tag">{{ doc.file_type }}</span>
+                    <span class="project-tag">{{ doc.project }}</span>
+                    <span class="time-tag">{{ doc.created_at }}</span>
+                    <a href="/documents/delete/{{ doc.id }}" class="delete-btn" onclick="return confirm('Delete?')">Delete</a>
+                </div>
+            </div>
+        </div>
+        {% else %}<div class="empty-state"><p>No documents yet</p></div>{% endfor %}
+    </div>
+</div>
+{% endblock %}
