@@ -5,6 +5,24 @@
 Deploy once on **Render** → get a public MCP URL → connect Claude (or other AIs) with **OAuth**.
 All AIs share the same SQLite memory store. Dashboard UI included.
 
+### Dashboard auth
+- Email **sign up** and **log in** (Google / GitHub buttons are shown but disabled for now).
+- Default admin (if no users yet): `admin@milkyway.local` / `admin123` (override with `MILKYWAY_ADMIN_EMAIL` / `MILKYWAY_ADMIN_PASSWORD`).
+- Memories page: **Add Memory** / **All Memories** header actions. Each memory has a **name**, **content**, and editable **memory ID** (name ≠ ID). Edit and delete from the list.
+
+### Python SDK (PyPI-ready)
+```bash
+cd sdk && pip install -e .
+# or: python -m build && twine upload dist/*
+```
+```python
+from milkyway_sdk import MilkywayClient
+client = MilkywayClient("https://YOUR-APP.onrender.com")
+client.add_memory(name="Prefer dark mode", content="…", memory_id="pref_dark")
+print(client.list_memories())
+```
+See `sdk/README.md`.
+
 ```
 Claude / Cursor / other AI
         │  Streamable HTTP MCP + OAuth

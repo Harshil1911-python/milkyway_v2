@@ -37,11 +37,15 @@ def init_app_tables(conn: sqlite3.Connection | None = None):
             """
             CREATE TABLE IF NOT EXISTS memories (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                memory_id TEXT UNIQUE,
                 title TEXT NOT NULL,
                 content TEXT,
                 source_ai TEXT,
                 project TEXT,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                namespace TEXT,
+                user_id INTEGER,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
             CREATE TABLE IF NOT EXISTS projects (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -109,14 +113,83 @@ def init_app_tables(conn: sqlite3.Connection | None = None):
             );
             CREATE TABLE IF NOT EXISTS namespaces (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                namespace_id TEXT UNIQUE,
                 name TEXT NOT NULL,
                 kind TEXT DEFAULT 'general',
                 description TEXT,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                user_id INTEGER,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
+            CREATE TABLE IF NOT EXISTS memory_chunks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                memory_id INTEGER NOT NULL,
+                chunk_index INTEGER NOT NULL,
+                content TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (memory_id) REFERENCES memories(id) ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS idx_memory_chunks_memory_id ON memory_chunks(memory_id);
             """
         )
         conn.commit()
+        # Migrate memories columns if missing (existing DBs)
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(memories)").fetchall()}
+        if "memory_id" not in cols:
+            try:
+                conn.execute("ALTER TABLE memories ADD COLUMN memory_id TEXT")
+            except Exception:
+                pass
+        if "namespace" not in cols:
+            try:
+                conn.execute("ALTER TABLE memories ADD COLUMN namespace TEXT")
+            except Exception:
+                pass
+        if "user_id" not in cols:
+            try:
+                conn.execute("ALTER TABLE memories ADD COLUMN user_id INTEGER")
+            except Exception:
+                pass
+        if "updated_at" not in cols:
+            try:
+                conn.execute("ALTER TABLE memories ADD COLUMN updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP")
+            except Exception:
+                pass
+        # Backfill memory_id for existing rows
+        try:
+            rows = conn.execute("SELECT id FROM memories WHERE memory_id IS NULL OR memory_id = ''").fetchall()
+            import secrets
+            for r in rows:
+                mid = "milk_" + secrets.token_hex(4)
+                conn.execute("UPDATE memories SET memory_id = ? WHERE id = ?", (mid, r[0]))
+            conn.commit()
+        except Exception:
+            pass
+        # Unique index on memory_id (ignore if already exists)
+        try:
+            conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_memories_memory_id ON memories(memory_id)")
+            conn.commit()
+        except Exception:
+            pass
+
+        # namespaces.namespace_id + user_id migration
+        try:
+            ns_cols = {r[1] for r in conn.execute("PRAGMA table_info(namespaces)").fetchall()}
+            if "namespace_id" not in ns_cols:
+                conn.execute("ALTER TABLE namespaces ADD COLUMN namespace_id TEXT")
+            if "user_id" not in ns_cols:
+                conn.execute("ALTER TABLE namespaces ADD COLUMN user_id INTEGER")
+            rows = conn.execute("SELECT id FROM namespaces WHERE namespace_id IS NULL OR namespace_id = ''").fetchall()
+            import secrets as _sec
+            for r in rows:
+                nid = "ns_" + _sec.token_hex(2)
+                conn.execute("UPDATE namespaces SET namespace_id = ? WHERE id = ?", (nid, r[0]))
+            conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_namespaces_namespace_id ON namespaces(namespace_id)")
+            conn.commit()
+        except Exception:
+            pass
+
+
         row = conn.execute("SELECT COUNT(*) FROM users").fetchone()
         if row[0] == 0:
             from werkzeug.security import generate_password_hash

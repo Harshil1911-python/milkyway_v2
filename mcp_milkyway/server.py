@@ -45,12 +45,13 @@ def _transport_security():
 _ts = _transport_security()
 _server_kwargs = {
     "instructions": (
-        "You are connected to Milkyway shared memory. "
+        "You are connected to Milkyway shared memory (the Hub). "
         "IMPORTANT: Whenever the user tells you a fact, preference, decision, name, project detail, "
         "or anything they may want remembered later, call save_memory. "
+        "Content is automatically split into semantic chunks for better recall. "
         "Before answering questions about past context, call search_memories or list_memories. "
         "Always set source_ai to your own name (e.g. Claude). "
-        "Memories are visible in the Milkyway web dashboard and to every other AI connected to this server."
+        "Memories line up in the Milkyway Hub (web dashboard) and are visible to every other AI connected to this server."
     ),
 }
 mcp = None
@@ -75,15 +76,47 @@ def _log(action: str, details: str):
         pass
 
 
+def _semantic_chunks(text: str, max_chars: int = 400) -> list:
+    """Split content into semantic chunks (paragraphs → sentences → size).
+    Used automatically when an AI saves a memory via MCP.
+    """
+    text = (text or "").strip()
+    if not text:
+        return []
+    parts = [p.strip() for p in text.replace("\r\n", "\n").split("\n\n") if p.strip()]
+    if len(parts) <= 1:
+        import re
+        parts = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text) if s.strip()]
+    chunks = []
+    buf = ""
+    for part in parts:
+        if not buf:
+            buf = part
+        elif len(buf) + 1 + len(part) <= max_chars:
+            buf = buf + " " + part
+        else:
+            chunks.append(buf)
+            buf = part
+        while len(buf) > max_chars * 2:
+            chunks.append(buf[:max_chars])
+            buf = buf[max_chars:].lstrip()
+    if buf:
+        chunks.append(buf)
+    return chunks or [text]
+
+
 @mcp.tool()
 def save_memory(title: str, content: str, source_ai: str = "Claude", project: str = "General") -> dict:
-    """Save a memory into Milkyway so it appears in the web dashboard and other AIs can read it."""
+    """Save a memory into Milkyway so it appears in the Hub and other AIs can read it.
+    When an AI is connected, content is automatically split into semantic chunks for better recall.
+    """
     user = get_user()
     init_app_tables()
     title = (title or "").strip() or "Untitled"
     content = (content or "").strip()
     source_ai = (source_ai or "Claude").strip()
     project = (project or "General").strip()
+    chunks = _semantic_chunks(content)
     conn = connect()
     try:
         cur = conn.execute(
@@ -91,11 +124,16 @@ def save_memory(title: str, content: str, source_ai: str = "Claude", project: st
             (title, content, source_ai, project),
         )
         mem_id = cur.lastrowid
+        for i, chunk in enumerate(chunks):
+            conn.execute(
+                "INSERT INTO memory_chunks (memory_id, chunk_index, content) VALUES (?,?,?)",
+                (mem_id, i, chunk),
+            )
         conn.commit()
         total = conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0]
     finally:
         conn.close()
-    _log("Memory", f"MCP save by {user.get('email')}: {title} (from {source_ai})")
+    _log("Memory", f"MCP save by {user.get('email')}: {title} (from {source_ai}, {len(chunks)} chunks)")
     return {
         "ok": True,
         "id": mem_id,
@@ -103,13 +141,17 @@ def save_memory(title: str, content: str, source_ai: str = "Claude", project: st
         "source_ai": source_ai,
         "project": project,
         "total_memories": total,
-        "message": f"Saved '{title}' to Milkyway. Visible in the dashboard and to other connected AIs.",
+        "chunks_created": len(chunks),
+        "message": (
+            f"Saved '{title}' to Milkyway Hub with {len(chunks)} semantic chunk(s). "
+            "Visible in the Hub and to other connected AIs."
+        ),
     }
 
 
 @mcp.tool()
 def search_memories(query: str, limit: int = 10) -> dict:
-    """Search shared Milkyway memories by keyword."""
+    """Search shared Milkyway memories by keyword (includes semantic chunks)."""
     get_user()
     init_app_tables()
     like = f"%{(query or '').strip()}%"
@@ -117,10 +159,13 @@ def search_memories(query: str, limit: int = 10) -> dict:
     conn = connect()
     try:
         rows = conn.execute(
-            """SELECT id, title, content, source_ai, project, created_at FROM memories
-               WHERE title LIKE ? OR content LIKE ? OR source_ai LIKE ? OR project LIKE ?
-               ORDER BY created_at DESC LIMIT ?""",
-            (like, like, like, like, limit),
+            """SELECT DISTINCT m.id, m.title, m.content, m.source_ai, m.project, m.created_at
+               FROM memories m
+               LEFT JOIN memory_chunks c ON c.memory_id = m.id
+               WHERE m.title LIKE ? OR m.content LIKE ? OR m.source_ai LIKE ? OR m.project LIKE ?
+                  OR c.content LIKE ?
+               ORDER BY m.created_at DESC LIMIT ?""",
+            (like, like, like, like, like, limit),
         ).fetchall()
         items = [dict(r) for r in rows]
     finally:

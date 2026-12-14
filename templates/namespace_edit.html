@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% set active = 'namespaces' %}
+{% block title %}Milkyway | Edit {{ ns.name }}{% endblock %}
+{% block content %}
+<div class="page ns-edit-page">
+  <header class="page-header">
+    <div class="page-header-text">
+      <p class="eyebrow">NAMESPACE</p>
+      <h1>Edit Namespace</h1>
+      <p class="subtitle">Update name and description for this space.</p>
+    </div>
+    <div class="page-header-actions">
+      <a href="{{ url_for('namespace_detail', id=ns.id) }}" class="btn-secondary" data-full-reload>← Back</a>
+    </div>
+  </header>
+
+  <form method="POST" action="{{ url_for('edit_namespace', id=ns.id) }}" class="ns-edit-form" data-full-reload>
+    <div class="ns-edit-body">
+      <div class="ns-field">
+        <label for="nsName">Name <span class="req">*</span></label>
+        <input id="nsName" type="text" name="name" required value="{{ ns.name }}"
+               placeholder="Enter Name" maxlength="120">
+      </div>
+
+      <div class="ns-field">
+        <label for="nsId">Namespace ID</label>
+        <div class="ns-id-box">
+          <input id="nsId" type="text" value="{{ ns.namespace_id or '' }}" readonly class="ns-id-input">
+          <button type="button" class="ns-copy-btn" id="copyNsId" title="Copy ID">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          </button>
+        </div>
+              </div>
+
+      <div class="ns-field">
+        <label for="nsDesc">Description</label>
+        <textarea id="nsDesc" name="description" rows="3" maxlength="500"
+                  placeholder="Describe the purpose of this namespace...">{{ ns.description or '' }}</textarea>
+        <div class="char-count"><span id="descCount">0</span> / 500</div>
+      </div>
+
+      <input type="hidden" name="kind" value="{{ ns.kind or 'general' }}">
+
+      <div class="ns-form-footer">
+        <a href="{{ url_for('namespace_detail', id=ns.id) }}" class="btn-secondary" data-full-reload>Cancel</a>
+        <button type="submit" class="btn-primary">Save changes</button>
+      </div>
+    </div>
+  </form>
+</div>
+
+<style>
+  .ns-edit-page { max-width: 720px; margin: 0 auto; }
+  .eyebrow {
+    margin: 0 0 6px; font-size: 0.72rem; font-weight: 650;
+    letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted);
+  }
+  .ns-edit-body { margin-top: 8px; padding: 2px 0 8px; }
+  .ns-field { margin-bottom: 20px; }
+  .ns-field label {
+    display: block; margin-bottom: 8px;
+    font-size: 0.88rem; font-weight: 560; color: var(--text-secondary);
+  }
+  .req { color: #ef4444; }
+  .ns-field input, .ns-field textarea {
+    width: 100%; padding: 11px 13px; border-radius: 10px;
+    border: 1px solid var(--border); background: var(--bg-muted); color: var(--text);
+    font-size: 0.95rem;
+  }
+  .ns-field textarea { resize: none; min-height: 84px; max-height: 84px; overflow-y: auto; }
+  .ns-field input:focus, .ns-field textarea:focus {
+    outline: none;
+    border-color: color-mix(in srgb, var(--text) 28%, var(--border));
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--text) 6%, transparent);
+  }
+  .field-help { margin: 7px 0 0; font-size: 0.8rem; color: var(--text-muted); }
+  .ns-id-box {
+    display: flex; align-items: center;
+    border: 1px solid var(--border); border-radius: 10px;
+    background: var(--bg-muted); overflow: hidden;
+  }
+  .ns-id-input {
+    flex: 1; border: 0 !important; box-shadow: none !important;
+    background: transparent !important; border-radius: 0 !important;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--text-secondary); cursor: default; padding: 11px 13px !important;
+  }
+  .ns-copy-btn {
+    width: 42px; height: 42px; border: 0; border-left: 1px solid var(--border);
+    background: transparent; color: var(--text-muted); cursor: pointer;
+    display: grid; place-items: center; flex-shrink: 0;
+  }
+  .ns-copy-btn:hover { color: var(--text); background: color-mix(in srgb, var(--text) 5%, transparent); }
+  .ns-copy-btn.copied { color: #22c55e; }
+  .char-count { text-align: right; margin-top: 6px; font-size: 0.78rem; color: var(--text-muted); }
+  .ns-form-footer {
+    display: flex; justify-content: flex-end; gap: 10px;
+    margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--border);
+  }
+</style>
+<script>
+(function () {
+  var desc = document.getElementById('nsDesc');
+  var count = document.getElementById('descCount');
+  if (desc && count) {
+    var update = function () { count.textContent = (desc.value || '').length; };
+    desc.addEventListener('input', update);
+    update();
+  }
+  var copyBtn = document.getElementById('copyNsId');
+  var idInput = document.getElementById('nsId');
+  if (copyBtn && idInput) {
+    copyBtn.addEventListener('click', function () {
+      var val = idInput.value || '';
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(val).then(function () {
+          copyBtn.classList.add('copied');
+          setTimeout(function () { copyBtn.classList.remove('copied'); }, 1200);
+        });
+      }
+    });
+  }
+})();
+</script>
+{% endblock %}

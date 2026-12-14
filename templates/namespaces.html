@@ -1,0 +1,1322 @@
+{% extends "base.html" %}
+{% set active = 'namespaces' %}
+{% block title %}Milkyway | Namespaces{% endblock %}
+{% block content %}
+<div class="page ns-list-page">
+  <header class="page-header">
+    <div class="page-header-text">
+      <h1>Namespaces</h1>
+      <p class="subtitle">Manage your memory environments.</p>
+    </div>
+    <div class="page-header-actions">
+      <button type="button" class="btn-primary" id="openNsWizard">+ New namespace</button>
+    </div>
+  </header>
+
+  <div class="ns-stats">
+    <button type="button" class="ns-stat-card ns-stat-click" id="filterAllNs" aria-pressed="false">
+      <div class="ns-stat-icon">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 6.5A2.5 2.5 0 0 1 6.5 4H10l2 2h5.5A2.5 2.5 0 0 1 20 8.5v9A2.5 2.5 0 0 1 17.5 20h-11A2.5 2.5 0 0 1 4 17.5v-11z"/>
+          <path d="M8 12h8M8 15h5"/>
+        </svg>
+      </div>
+      <div>
+        <div class="ns-stat-label">Total Namespaces</div>
+        <div class="ns-stat-value">{{ '%02d'|format(total_namespaces or namespaces|length) }}</div>
+      </div>
+    </button>
+    <button type="button" class="ns-stat-card ns-stat-click" id="filterWithMems" aria-pressed="false">
+      <div class="ns-stat-icon">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3v18"/>
+          <path d="M5 8c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3z"/>
+          <path d="M5 8v8c0 1.7 3.1 3 7 3s7-1.3 7-3V8"/>
+        </svg>
+      </div>
+      <div>
+        <div class="ns-stat-label">Total Memories</div>
+        <div class="ns-stat-value">{{ '{:,}'.format(total_memories or 0) }}</div>
+      </div>
+    </button>
+    <button type="button" class="ns-stat-card ns-stat-click" id="filterEmptyNs" aria-pressed="false">
+      <div class="ns-stat-icon">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="8"/>
+          <path d="M12 8v4l2.5 1.5"/>
+        </svg>
+      </div>
+      <div>
+        <div class="ns-stat-label">Empty Namespaces</div>
+        <div class="ns-stat-value" id="emptyNsCount">{{ '%02d'|format(namespaces|selectattr('memory_count', 'equalto', 0)|list|length) }}</div>
+      </div>
+    </button>
+  </div>
+
+  <div class="ns-toolbar">
+    <div class="ns-search-wrap">
+      <svg class="ns-search-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+      <input type="search" id="nsSearch" class="ns-search" placeholder="Search Namespaces" autocomplete="off">
+    </div>
+  </div>
+
+  <div class="panel ns-table-panel">
+    <table class="data-table ns-table" id="nsTable">
+      <thead>
+        <tr>
+          <th>Namespace</th>
+          <th>ID</th>
+          <th>Memories</th>
+          <th>Last Updated</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ns in namespaces %}
+        <tr data-search="{{ (ns.name or '')|lower }} {{ (ns.description or '')|lower }} {{ (ns.namespace_id or '')|lower }} {{ (ns.search_memories or '')|lower }}" data-empty="{{ 1 if ns.memory_count == 0 else 0 }}" data-mem-count="{{ ns.memory_count or 0 }}">
+          <td>
+            <a class="ns-row-main" href="{{ url_for('namespace_detail', id=ns.id) }}" data-full-reload>
+              <span class="ns-folder" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M4 6.5A2.5 2.5 0 0 1 6.5 4H10l2 2h5.5A2.5 2.5 0 0 1 20 8.5v9A2.5 2.5 0 0 1 17.5 20h-11A2.5 2.5 0 0 1 4 17.5v-11z"/>
+                </svg>
+              </span>
+              <span>
+                <span class="ns-row-name">{{ ns.name }}</span>
+                {% if ns.description %}<span class="ns-row-desc">{{ ns.description[:80] }}{% if ns.description|length > 80 %}…{% endif %}</span>{% endif %}
+              </span>
+            </a>
+          </td>
+          <td>
+            <span class="ns-id-pill">
+              <code>{{ ns.namespace_id or '—' }}</code>
+              {% if ns.namespace_id %}
+              <button type="button" class="ns-id-copy" data-copy="{{ ns.namespace_id }}" title="Copy ID" aria-label="Copy ID">
+                <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              </button>
+              {% endif %}
+            </span>
+          </td>
+          <td>{{ ns.memory_count }}</td>
+          <td class="td-muted">{{ (ns.updated_at or ns.created_at)|time_ago }}</td>
+          <td class="td-actions">
+            <div class="ns-actions-menu">
+              <a href="{{ url_for('namespace_detail', id=ns.id) }}" class="btn-icon" title="Open" data-full-reload>
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              </a>
+              <button type="button" class="btn-icon ns-edit-btn" title="Edit"
+                data-id="{{ ns.id }}"
+                data-name="{{ ns.name|e }}"
+                data-nsid="{{ ns.namespace_id or '' }}"
+                data-desc="{{ (ns.description or '')|e }}"
+                data-kind="{{ ns.kind or 'general' }}">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+              </button>
+              <a href="{{ url_for('delete_namespace', id=ns.id) }}" class="btn-icon-danger" title="Delete" data-full-reload
+                 data-delete-confirm="DELETE NAMESPACE {{ ns.name }} {{ ns.namespace_id or ns.id }} FROM DATABASE">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+              </a>
+            </div>
+          </td>
+        </tr>
+        {% else %}
+        <tr class="ns-empty-row">
+          <td colspan="5">
+            <div class="empty-inline">
+              <p>No namespaces yet</p>
+              <button type="button" class="btn-secondary" id="openNsWizardEmpty">New namespace</button>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- ========== CREATE NAMESPACE WIZARD ========== -->
+<div class="nsw-backdrop" id="nsWizard" hidden aria-hidden="true">
+  <form method="POST" action="{{ url_for('add_namespace') }}" id="nsWizardForm" class="nsw-box" data-full-reload>
+
+    <!-- STEP 1: Basics -->
+    <div class="nsw-step" id="nswStep1">
+      <header class="nsw-head">
+        <h2>Create Namespace</h2>
+        <p>Define the basics for your new environment.</p>
+      </header>
+
+      <div class="nsw-body">
+        <div class="nsw-field">
+          <label for="wizName">Namespace name <span class="nsw-req">*</span></label>
+          <input id="wizName" type="text" name="name" required maxlength="50"
+                 placeholder="Enter Namespace Name" autocomplete="off">
+          <div class="nsw-field-meta">
+            <span class="nsw-error" id="wizNameError" hidden>Name is required.</span>
+            <span class="nsw-count"><span id="wizNameCount">0</span>/50</span>
+          </div>
+        </div>
+
+        <div class="nsw-field">
+          <label for="wizId">Namespace ID</label>
+          <div class="nsw-id-row">
+            <input id="wizId" type="text" value="{{ default_namespace_id }}" readonly tabindex="-1">
+            <input type="hidden" name="namespace_id" value="{{ default_namespace_id }}">
+            <button type="button" class="nsw-copy" id="wizCopyId" title="Copy ID" aria-label="Copy ID">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="nsw-field">
+          <label for="wizDesc">Description</label>
+          <textarea id="wizDesc" name="description" rows="3" maxlength="50"
+                    placeholder="Briefly describe what this namespace is for"></textarea>
+          <div class="nsw-field-meta">
+            <span></span>
+            <span class="nsw-count"><span id="wizDescCount">0</span>/50</span>
+          </div>
+        </div>
+      </div>
+
+      <footer class="nsw-foot">
+        <button type="button" class="btn-secondary" id="wizCancel">Cancel</button>
+        <button type="button" class="btn-primary" id="wizContinue">Continue</button>
+      </footer>
+    </div>
+
+    <!-- STEP 2: Memories -->
+    <div class="nsw-step" id="nswStep2" hidden>
+      <header class="nsw-head">
+        <h2>Add Memories</h2>
+        <p>Optionally attach existing memories or create an initial one.</p>
+      </header>
+
+      <div class="nsw-body">
+        <div class="nsw-choice-grid">
+          <button type="button" class="nsw-choice" id="choiceExisting" aria-pressed="false">
+            <span class="nsw-choice-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+            </span>
+            <span class="nsw-choice-title">Add existing memories</span>
+            <span class="nsw-choice-sub">Select from your library</span>
+          </button>
+          <button type="button" class="nsw-choice" id="choiceInitial" aria-pressed="false">
+            <span class="nsw-choice-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M12 5v14M5 12h14"/></svg>
+            </span>
+            <span class="nsw-choice-title">Create initial memory</span>
+            <span class="nsw-choice-sub">Write a first memory now</span>
+          </button>
+        </div>
+
+        <!-- Existing memories panel -->
+        <div class="nsw-panel" id="panelExisting" hidden>
+          {% if memories %}
+          <div class="nsw-mem-box">
+            <div class="nsw-mem-search">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+              <input type="search" id="wizMemSearch" placeholder="Search memories" autocomplete="off">
+            </div>
+            <div class="nsw-mem-list" id="wizMemList">
+              {% for m in memories %}
+              <label class="nsw-mem-item" data-search="{{ (m.title or '')|lower }} {{ (m.memory_id or '')|lower }}" data-namespace="{{ (m.namespace or m.project or '')|lower }}">
+                <input type="checkbox" name="group_memory_ids" value="{{ m.id }}">
+                <span class="nsw-mem-title">{{ m.title or 'Untitled' }}</span>
+                {% if m.memory_id %}<span class="nsw-mem-id">{{ m.memory_id }}</span>{% endif %}
+              </label>
+              {% endfor %}
+            </div>
+            <div class="nsw-mem-empty" id="wizMemEmpty" hidden>No matching memories</div>
+            <div class="nsw-mem-foot">
+              <span id="wizMemCount">0 selected</span>
+              <button type="button" class="nsw-text-btn" id="wizSelectAll">Select all</button>
+            </div>
+          </div>
+          {% else %}
+          <p class="nsw-empty">No memories available yet.</p>
+          {% endif %}
+        </div>
+
+        <!-- Initial memory panel -->
+        <div class="nsw-panel" id="panelInitial" hidden>
+          <div class="nsw-field">
+            <label for="wizMemTitle">Memory name <span class="nsw-req">*</span></label>
+            <input id="wizMemTitle" type="text" placeholder="Enter memory name" maxlength="200" autocomplete="off">
+            <p class="nsw-error" id="wizMemTitleError" hidden>Memory name is required.</p>
+          </div>
+          <div class="nsw-field">
+            <label for="wizMemContent">Content <span class="nsw-req">*</span></label>
+            <textarea id="wizMemContent" rows="4" placeholder="Write your memory content here" maxlength="5000"></textarea>
+            <div class="nsw-field-meta">
+              <p class="nsw-error" id="wizMemContentError" hidden>Content is required.</p>
+              <span class="nsw-count"><span id="wizMemContentCount">0</span>/5000</span>
+            </div>
+          </div>
+          <input type="hidden" name="create_memory" id="wizCreateMemFlag" value="">
+          <input type="hidden" name="new_memory_title" id="wizPendingTitle" value="">
+          <input type="hidden" name="new_memory_content" id="wizPendingContent" value="">
+          <input type="hidden" name="kind" value="general">
+        </div>
+      </div>
+
+      <footer class="nsw-foot">
+        <button type="button" class="btn-secondary" id="wizBack">Back</button>
+        <button type="submit" class="btn-primary" id="wizCreate">
+          <span class="nsw-btn-label">Create Namespace</span>
+          <span class="nsw-btn-loading" hidden>Creating…</span>
+        </button>
+      </footer>
+    </div>
+  </form>
+</div>
+
+
+<!-- Edit Namespace popup -->
+<div class="nsw-backdrop" id="editNsWizard" hidden aria-hidden="true">
+  <form method="POST" action="" id="editNsForm" class="nsw-box" data-full-reload>
+
+    <div class="nsw-step" id="editStep1">
+      <header class="nsw-head">
+        <h2>Edit Namespace</h2>
+        <p>Update name and description for this space.</p>
+      </header>
+      <div class="nsw-body">
+        <div class="nsw-field">
+          <label for="editName">Namespace name <span class="nsw-req">*</span></label>
+          <input id="editName" type="text" name="name" required maxlength="50" placeholder="Enter Namespace Name">
+          <div class="nsw-field-meta">
+            <span class="nsw-error" id="editNameError" hidden>Name is required</span>
+            <span class="nsw-count"><span id="editNameCount">0</span>/50</span>
+          </div>
+        </div>
+        <div class="nsw-field">
+          <label for="editId">Namespace ID</label>
+          <div class="nsw-id-row">
+            <input id="editId" type="text" value="" readonly tabindex="-1">
+            <button type="button" class="nsw-copy" id="editCopyId" title="Copy ID" aria-label="Copy ID">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="nsw-field">
+          <label for="editDesc">Description</label>
+          <textarea id="editDesc" name="description" rows="3" maxlength="50" placeholder="Briefly describe what this namespace is for"></textarea>
+          <div class="nsw-field-meta">
+            <span></span>
+            <span class="nsw-count"><span id="editDescCount">0</span>/50</span>
+          </div>
+        </div>
+        <input type="hidden" name="kind" id="editKind" value="general">
+      </div>
+      <footer class="nsw-foot">
+        <button type="button" class="btn-secondary" id="editCancel">Cancel</button>
+        <button type="button" class="btn-primary" id="editContinue">Continue</button>
+      </footer>
+    </div>
+
+    <div class="nsw-step" id="editStep2" hidden>
+      <header class="nsw-head">
+        <h2>Add Memories</h2>
+        <p>Optionally attach existing memories or create an initial one</p>
+      </header>
+      <div class="nsw-body">
+        <div class="nsw-choice-grid">
+          <button type="button" class="nsw-choice" id="editChoiceExisting" aria-pressed="false">
+            <span class="nsw-choice-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+            </span>
+            <span class="nsw-choice-title">Add existing memories</span>
+            <span class="nsw-choice-sub">Select from your library</span>
+          </button>
+          <button type="button" class="nsw-choice" id="editChoiceInitial" aria-pressed="false">
+            <span class="nsw-choice-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M12 5v14M5 12h14"/></svg>
+            </span>
+            <span class="nsw-choice-title">Create initial memory</span>
+            <span class="nsw-choice-sub">Write a first memory now</span>
+          </button>
+        </div>
+
+        <div class="nsw-panel" id="editPanelExisting" hidden>
+          {% if memories %}
+          <div class="nsw-mem-box">
+            <div class="nsw-mem-search">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+              <input type="search" id="editMemSearch" placeholder="Search memories" autocomplete="off">
+            </div>
+            <div class="nsw-mem-list" id="editMemList">
+              {% for m in memories %}
+              <label class="nsw-mem-item" data-search="{{ (m.title or '')|lower }} {{ (m.memory_id or '')|lower }}">
+                <input type="checkbox" name="group_memory_ids" value="{{ m.id }}" class="edit-mem-cb">
+                <span class="nsw-mem-title">{{ m.title or 'Untitled' }}</span>
+                {% if m.memory_id %}<span class="nsw-mem-id">{{ m.memory_id }}</span>{% endif %}
+              </label>
+              {% endfor %}
+            </div>
+            <div class="nsw-mem-empty" id="editMemEmpty" hidden>No matching memories</div>
+            <div class="nsw-mem-foot">
+              <span id="editMemCount">0 selected</span>
+              <button type="button" class="nsw-text-btn" id="editSelectAll">Select all</button>
+            </div>
+          </div>
+          {% else %}
+          <p class="nsw-empty">No memories available yet</p>
+          {% endif %}
+        </div>
+
+        <div class="nsw-panel" id="editPanelInitial" hidden>
+          <div class="nsw-field">
+            <label for="editMemTitle">Memory name <span class="nsw-req">*</span></label>
+            <input id="editMemTitle" type="text" placeholder="Enter memory name" maxlength="200" autocomplete="off">
+            <p class="nsw-error" id="editMemTitleError" hidden>Memory name is required</p>
+          </div>
+          <div class="nsw-field">
+            <label for="editMemContent">Content <span class="nsw-req">*</span></label>
+            <textarea id="editMemContent" rows="4" placeholder="Write your memory content here" maxlength="5000"></textarea>
+            <div class="nsw-field-meta">
+              <p class="nsw-error" id="editMemContentError" hidden>Content is required</p>
+              <span class="nsw-count"><span id="editMemContentCount">0</span>/5000</span>
+            </div>
+          </div>
+          <input type="hidden" name="create_memory" id="editCreateMemFlag" value="">
+          <input type="hidden" name="new_memory_title" id="editPendingTitle" value="">
+          <input type="hidden" name="new_memory_content" id="editPendingContent" value="">
+        </div>
+      </div>
+      <footer class="nsw-foot">
+        <button type="button" class="btn-secondary" id="editBack">Back</button>
+        <button type="submit" class="btn-primary" id="editSave">Save changes</button>
+      </footer>
+    </div>
+  </form>
+</div>
+
+<style>
+  .ns-list-page { max-width: 1100px; margin: 0 auto; }
+  .ns-stats {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 6px 0 18px;
+  }
+  @media (max-width: 720px) { .ns-stats { grid-template-columns: 1fr; } }
+  .ns-stat-card {
+    display: flex; gap: 14px; align-items: center;
+    padding: 16px 18px; border-radius: 0;
+    border: 1px solid var(--border); background: var(--bg-elevated, var(--bg));
+  }
+  .ns-stat-icon {
+    width: 40px; height: 40px; border-radius: 0; display: grid; place-items: center;
+    background: color-mix(in srgb, var(--text) 6%, transparent);
+    color: color-mix(in srgb, var(--text) 55%, transparent);
+  }
+  /* Square panels + table grid */
+  .ns-list-page .panel,
+  .ns-list-page .ns-table-panel {
+    border-radius: 0 !important;
+    overflow: hidden;
+  }
+  .ns-table {
+    border-collapse: collapse;
+    width: 100%;
+  }
+  .ns-table th,
+  .ns-table td {
+    border: 1px solid var(--border);
+    padding: 12px 14px;
+  }
+  .ns-table thead th {
+    background: var(--bg-muted);
+    font-weight: 600;
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    text-align: left;
+  }
+  .ns-table tbody tr:hover td {
+    background: color-mix(in srgb, var(--text) 3%, transparent);
+  }
+  .ns-stat-label { font-size: 0.8rem; color: var(--text-muted); margin-bottom: 2px; }
+  .ns-stat-value { font-size: 1.45rem; font-weight: 700; letter-spacing: -0.02em; }
+  .ns-toolbar { margin-bottom: 14px; }
+  .ns-search-wrap { position: relative; max-width: 420px; }
+  .ns-search-icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--text-muted); pointer-events: none; }
+  .ns-search {
+    width: 100%; padding: 10px 12px 10px 36px; border-radius: 0;
+    border: 1px solid var(--border); background: var(--bg-muted); color: var(--text); font-size: 0.92rem;
+  }
+  .ns-search:focus {
+    outline: none;
+    border-color: color-mix(in srgb, var(--text) 25%, var(--border));
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--text) 6%, transparent);
+  }
+  .ns-row-main {
+    display: flex; gap: 12px; align-items: flex-start; text-decoration: none; color: inherit;
+  }
+  .ns-folder {
+    width: 34px; height: 34px; border-radius: 0; display: grid; place-items: center; flex-shrink: 0;
+    background: color-mix(in srgb, var(--text) 6%, transparent);
+    color: color-mix(in srgb, var(--text) 50%, transparent);
+  }
+  .ns-row-name { display: block; font-weight: 650; color: var(--text); }
+  .ns-row-desc { display: block; font-size: 0.8rem; color: var(--text-muted); margin-top: 2px; }
+  .ns-id-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 8px; border-radius: 0; background: var(--bg-muted);
+  }
+  .ns-id-pill code { font-size: 0.78rem; font-family: ui-monospace, monospace; color: var(--text-secondary); }
+  .ns-id-copy {
+    border: 0; background: transparent; color: var(--text-muted); cursor: pointer; padding: 0; display: grid;
+  }
+  .ns-id-copy:hover { color: var(--text); }
+  .td-muted { color: var(--text-muted); font-size: 0.85rem; white-space: nowrap; }
+  .td-actions { text-align: right; }
+  .ns-actions-menu { display: inline-flex; gap: 2px; }
+  .btn-icon, .btn-icon-danger {
+    display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 0; color: var(--text-muted);
+  }
+  .btn-icon:hover { background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text); }
+  .btn-icon-danger:hover { background: color-mix(in srgb, #ef4444 12%, transparent); color: #ef4444; }
+  .empty-inline { padding: 36px; text-align: center; color: var(--text-muted); }
+  .empty-inline p { margin-bottom: 12px; font-weight: 600; color: var(--text); }
+  .ns-stat-click {
+    cursor: pointer; text-align: left; font: inherit; color: inherit; width: 100%;
+    transition: border-color .12s, background .12s;
+  }
+  .ns-stat-click:hover { border-color: var(--border-strong); background: var(--bg-hover); }
+  .ns-stat-click[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+  button.btn-icon { border: 0; background: transparent; cursor: pointer; }
+
+  /* ── Wizard modal: square, non-rounded ── */
+  .nsw-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    background: rgba(0, 0, 0, 0.55);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+  .nsw-backdrop[hidden] { display: none !important; }
+
+  .nsw-box {
+    width: 100%;
+    max-width: 440px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    border-radius: 0;
+    box-shadow: var(--shadow-lg);
+    display: flex;
+    flex-direction: column;
+    max-height: min(90vh, 640px);
+  }
+
+  .nsw-step {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    flex: 1;
+  }
+  .nsw-step[hidden] { display: none !important; }
+
+  .nsw-head {
+    padding: 22px 24px 0;
+    flex-shrink: 0;
+  }
+  .nsw-head h2 {
+    margin: 0 0 4px;
+    font-size: 1.15rem;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    color: var(--text);
+  }
+  .nsw-head p {
+    margin: 0;
+    font-size: 0.875rem;
+    color: var(--text-muted);
+  }
+
+  .nsw-body {
+    padding: 18px 24px;
+    overflow-y: auto;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .nsw-foot {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    padding: 16px 24px 20px;
+    border-top: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .nsw-foot .btn-primary,
+  .nsw-foot .btn-secondary {
+    min-width: 110px;
+    justify-content: center;
+    border-radius: 0;
+  }
+
+  .nsw-field { margin-bottom: 16px; }
+  .nsw-field:last-child { margin-bottom: 0; }
+  .nsw-field > label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 7px;
+    font-size: 0.8125rem;
+    font-weight: 550;
+    color: var(--text-secondary);
+  }
+  .nsw-req { color: #ef4444; }
+  .nsw-opt {
+    font-size: 0.72rem;
+    font-weight: 500;
+    color: var(--text-muted);
+  }
+  .nsw-field input[type="text"],
+  .nsw-field input[type="search"],
+  .nsw-field textarea {
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 0;
+    border: 1px solid var(--border);
+    background: var(--bg-muted);
+    color: var(--text);
+    font-size: 0.9rem;
+    transition: border-color .12s, box-shadow .12s;
+  }
+  .nsw-field textarea {
+    resize: vertical;
+    min-height: 72px;
+    line-height: 1.45;
+  }
+  .nsw-field input:focus,
+  .nsw-field textarea:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .nsw-field-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 5px;
+    min-height: 16px;
+  }
+  .nsw-count {
+    font-size: 0.74rem;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+    margin-left: auto;
+  }
+  .nsw-error {
+    margin: 0;
+    font-size: 0.78rem;
+    color: #ef4444;
+  }
+
+  .nsw-id-row {
+    display: flex;
+    border: 1px solid var(--border);
+    background: var(--bg-muted);
+  }
+  .nsw-id-row input {
+    flex: 1;
+    border: 0 !important;
+    box-shadow: none !important;
+    background: transparent !important;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.85rem !important;
+    color: var(--text-secondary);
+    padding: 10px 12px !important;
+  }
+  .nsw-copy {
+    width: 40px;
+    border: 0;
+    border-left: 1px solid var(--border);
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+  }
+  .nsw-copy:hover { color: var(--text); background: color-mix(in srgb, var(--text) 4%, transparent); }
+  .nsw-copy.is-copied { color: var(--success, #22c55e); }
+
+  /* Choice cards */
+  .nsw-choice-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .nsw-choice {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 14px 14px 12px;
+    border: 1px solid var(--border);
+    border-radius: 0;
+    background: var(--bg-muted);
+    color: var(--text);
+    cursor: pointer;
+    text-align: left;
+    transition: border-color .12s, background .12s;
+  }
+  .nsw-choice:hover {
+    border-color: var(--border-strong);
+    background: var(--bg-hover);
+  }
+  .nsw-choice[aria-pressed="true"] {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .nsw-choice-icon {
+    color: var(--text-muted);
+    margin-bottom: 4px;
+  }
+  .nsw-choice[aria-pressed="true"] .nsw-choice-icon { color: var(--accent); }
+  .nsw-choice-title {
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+  .nsw-choice-sub {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+  }
+
+  .nsw-panel { margin-top: 4px; }
+  .nsw-panel[hidden] { display: none !important; }
+  .nsw-empty {
+    margin: 0;
+    font-size: 0.875rem;
+    color: var(--text-muted);
+    padding: 8px 0;
+  }
+
+  /* Memory checklist box */
+  .nsw-mem-box {
+    border: 1px solid var(--border);
+    border-radius: 0;
+    background: var(--bg-muted);
+    overflow: hidden;
+  }
+  .nsw-mem-search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-muted);
+    background: var(--bg-elevated);
+  }
+  .nsw-mem-search input {
+    flex: 1;
+    border: 0 !important;
+    box-shadow: none !important;
+    background: transparent !important;
+    padding: 2px 0 !important;
+    font-size: 0.85rem !important;
+    color: var(--text);
+  }
+  .nsw-mem-list {
+    max-height: 160px;
+    overflow-y: auto;
+    padding: 4px;
+  }
+  .nsw-mem-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    cursor: pointer;
+    margin: 0;
+    border: 1px solid transparent;
+    transition: background .1s;
+  }
+  .nsw-mem-item:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
+  .nsw-mem-item:has(input:checked) {
+    background: var(--accent-soft);
+  }
+  .nsw-mem-item input {
+    flex-shrink: 0;
+    accent-color: var(--accent);
+  }
+  .nsw-mem-title {
+    flex: 1;
+    font-size: 0.85rem;
+    font-weight: 500;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .nsw-mem-id {
+    font-size: 0.7rem;
+    font-family: ui-monospace, monospace;
+    color: var(--text-muted);
+    flex-shrink: 0;
+  }
+  .nsw-mem-empty {
+    padding: 16px;
+    text-align: center;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+  }
+  .nsw-mem-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 7px 12px;
+    border-top: 1px solid var(--border);
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    background: var(--bg-elevated);
+  }
+  .nsw-text-btn {
+    background: none;
+    border: 0;
+    padding: 2px 4px;
+    font-size: 0.78rem;
+    font-weight: 550;
+    color: var(--text-secondary);
+    cursor: pointer;
+  }
+  .nsw-text-btn:hover { color: var(--text); }
+
+  #wizCreate.is-loading .nsw-btn-label { display: none; }
+  #wizCreate.is-loading .nsw-btn-loading { display: inline; }
+  #wizCreate.is-loading { opacity: 0.7; pointer-events: none; }
+
+  @media (max-width: 480px) {
+    .nsw-choice-grid { grid-template-columns: 1fr; }
+    .nsw-box { max-width: 100%; }
+  }
+</style>
+
+<script>
+(function () {
+  /* List search + copy */
+  var input = document.getElementById('nsSearch');
+  var table = document.getElementById('nsTable');
+  /* list search handled with empty filter below */
+  document.querySelectorAll('.ns-id-copy').forEach(function (btn) {
+    btn.addEventListener('click', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      var val = btn.getAttribute('data-copy') || '';
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(val);
+    });
+  });
+
+  /* Wizard */
+  var wizard = document.getElementById('nsWizard');
+  var form = document.getElementById('nsWizardForm');
+  var step1 = document.getElementById('nswStep1');
+  var step2 = document.getElementById('nswStep2');
+  var openBtn = document.getElementById('openNsWizard');
+  var openEmpty = document.getElementById('openNsWizardEmpty');
+  var cancelBtn = document.getElementById('wizCancel');
+  var continueBtn = document.getElementById('wizContinue');
+  var backBtn = document.getElementById('wizBack');
+  var createBtn = document.getElementById('wizCreate');
+
+  var nameInput = document.getElementById('wizName');
+  var descInput = document.getElementById('wizDesc');
+  var nameCount = document.getElementById('wizNameCount');
+  var descCount = document.getElementById('wizDescCount');
+  var nameError = document.getElementById('wizNameError');
+
+  var choiceExisting = document.getElementById('choiceExisting');
+  var choiceInitial = document.getElementById('choiceInitial');
+  var panelExisting = document.getElementById('panelExisting');
+  var panelInitial = document.getElementById('panelInitial');
+
+  var memList = document.getElementById('wizMemList');
+  var memSearch = document.getElementById('wizMemSearch');
+  var memEmpty = document.getElementById('wizMemEmpty');
+  var memCount = document.getElementById('wizMemCount');
+  var selectAllBtn = document.getElementById('wizSelectAll');
+
+  var memTitle = document.getElementById('wizMemTitle');
+  var memContent = document.getElementById('wizMemContent');
+  var memTitleError = document.getElementById('wizMemTitleError');
+  var memContentError = document.getElementById('wizMemContentError');
+  var memContentCount = document.getElementById('wizMemContentCount');
+  var createMemFlag = document.getElementById('wizCreateMemFlag');
+  var pendingTitle = document.getElementById('wizPendingTitle');
+  var pendingContent = document.getElementById('wizPendingContent');
+
+  function openWizard() {
+    resetWizard();
+    wizard.hidden = false;
+    wizard.setAttribute('aria-hidden', 'false');
+    setTimeout(function () { nameInput.focus(); }, 40);
+  }
+  function closeWizard() {
+    wizard.hidden = true;
+    wizard.setAttribute('aria-hidden', 'true');
+  }
+  function resetWizard() {
+    form.reset();
+    /* restore hidden namespace_id after reset */
+    var idEl = form.querySelector('input[name="namespace_id"]');
+    var idVis = document.getElementById('wizId');
+    if (idEl && idVis) idEl.value = idVis.value;
+    nameCount.textContent = '0';
+    descCount.textContent = '0';
+    nameError.hidden = true;
+    step1.hidden = false;
+    step2.hidden = true;
+    choiceExisting.setAttribute('aria-pressed', 'false');
+    choiceInitial.setAttribute('aria-pressed', 'false');
+    panelExisting.hidden = true;
+    panelInitial.hidden = true;
+    createMemFlag.value = '';
+    pendingTitle.value = '';
+    pendingContent.value = '';
+    if (memTitleError) memTitleError.hidden = true;
+    if (memContentError) memContentError.hidden = true;
+    if (memContentCount) memContentCount.textContent = '0';
+    if (memList) {
+      memList.querySelectorAll('input[type="checkbox"]').forEach(function (c) { c.checked = false; });
+    }
+    updateMemCount();
+    createBtn.classList.remove('is-loading');
+  }
+
+  if (openBtn) openBtn.addEventListener('click', openWizard);
+  if (openEmpty) openEmpty.addEventListener('click', openWizard);
+  cancelBtn.addEventListener('click', closeWizard);
+  wizard.addEventListener('click', function (e) {
+    if (e.target === wizard) closeWizard();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && !wizard.hidden) closeWizard();
+  });
+
+  nameInput.addEventListener('input', function () { nameCount.textContent = nameInput.value.length; });
+  descInput.addEventListener('input', function () { descCount.textContent = descInput.value.length; });
+
+  document.getElementById('wizCopyId').addEventListener('click', function () {
+    var id = document.getElementById('wizId').value;
+    var btn = this;
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(id).then(function () {
+        btn.classList.add('is-copied');
+        setTimeout(function () { btn.classList.remove('is-copied'); }, 1200);
+      });
+    }
+  });
+
+  continueBtn.addEventListener('click', function () {
+    var n = (nameInput.value || '').trim();
+    if (!n) {
+      nameError.hidden = false;
+      nameInput.focus();
+      return;
+    }
+    nameError.hidden = true;
+    step1.hidden = true;
+    step2.hidden = false;
+  });
+
+  backBtn.addEventListener('click', function () {
+    step2.hidden = true;
+    step1.hidden = false;
+  });
+
+  choiceExisting.addEventListener('click', function () {
+    var on = choiceExisting.getAttribute('aria-pressed') !== 'true';
+    choiceExisting.setAttribute('aria-pressed', on ? 'true' : 'false');
+    panelExisting.hidden = !on;
+    /* exclusive: turn off initial when enabling existing */
+    if (on) {
+      choiceInitial.setAttribute('aria-pressed', 'false');
+      panelInitial.hidden = true;
+      createMemFlag.value = '';
+      pendingTitle.value = '';
+      pendingContent.value = '';
+      if (memTitle) memTitle.value = '';
+      if (memContent) memContent.value = '';
+      if (memContentCount) memContentCount.textContent = '0';
+    }
+  });
+  choiceInitial.addEventListener('click', function () {
+    var on = choiceInitial.getAttribute('aria-pressed') !== 'true';
+    choiceInitial.setAttribute('aria-pressed', on ? 'true' : 'false');
+    panelInitial.hidden = !on;
+    /* exclusive: turn off existing when enabling initial */
+    if (on) {
+      choiceExisting.setAttribute('aria-pressed', 'false');
+      panelExisting.hidden = true;
+      getChecks().forEach(function (c) { c.checked = false; });
+      updateMemCount();
+    }
+    if (!on) {
+      createMemFlag.value = '';
+      pendingTitle.value = '';
+      pendingContent.value = '';
+    }
+  });
+
+  function getChecks() {
+    return memList ? Array.from(memList.querySelectorAll('input[type="checkbox"]')) : [];
+  }
+  function updateMemCount() {
+    var n = getChecks().filter(function (c) { return c.checked; }).length;
+    if (memCount) memCount.textContent = n === 1 ? '1 selected' : n + ' selected';
+  }
+  if (memList) memList.addEventListener('change', updateMemCount);
+  if (memSearch && memList) {
+    memSearch.addEventListener('input', function () {
+      var q = (memSearch.value || '').toLowerCase().trim();
+      var vis = 0;
+      memList.querySelectorAll('.nsw-mem-item').forEach(function (el) {
+        var ok = !q || (el.getAttribute('data-search') || '').indexOf(q) !== -1;
+        el.hidden = !ok;
+        if (ok) vis++;
+      });
+      if (memEmpty) memEmpty.hidden = vis > 0;
+    });
+  }
+  if (selectAllBtn) {
+    selectAllBtn.addEventListener('click', function () {
+      getChecks().forEach(function (c) {
+        var row = c.closest('.nsw-mem-item');
+        if (row && !row.hidden) c.checked = true;
+      });
+      updateMemCount();
+    });
+  }
+
+  if (memContent) {
+    memContent.addEventListener('input', function () {
+      memContentCount.textContent = memContent.value.length;
+    });
+  }
+
+
+  /* Namespace stat filters + combined search */
+  var filterEmpty = document.getElementById('filterEmptyNs');
+  var filterAll = document.getElementById('filterAllNs');
+  var filterWith = document.getElementById('filterWithMems');
+  var nsFilterMode = 'all';
+  var tbody = table ? table.querySelector('tbody') : null;
+  var originalOrder = tbody ? Array.from(tbody.querySelectorAll('tr[data-search]')) : [];
+
+  function setFilterPressed() {
+    if (filterAll) filterAll.setAttribute('aria-pressed', nsFilterMode === 'all' ? 'true' : 'false');
+    if (filterEmpty) filterEmpty.setAttribute('aria-pressed', nsFilterMode === 'empty' ? 'true' : 'false');
+    if (filterWith) filterWith.setAttribute('aria-pressed', nsFilterMode === 'with' ? 'true' : 'false');
+  }
+
+  function applyNsFilters() {
+    if (!table || !tbody) return;
+    var q = (input && input.value || '').trim().toLowerCase();
+    var rows = Array.from(tbody.querySelectorAll('tr[data-search]'));
+    if (nsFilterMode === 'with') {
+      rows.sort(function (a, b) {
+        return (parseInt(a.getAttribute('data-mem-count') || '0', 10) || 0) - (parseInt(b.getAttribute('data-mem-count') || '0', 10) || 0);
+      });
+      rows.forEach(function (r) { tbody.appendChild(r); });
+    } else {
+      originalOrder.forEach(function (r) { tbody.appendChild(r); });
+    }
+    Array.from(tbody.querySelectorAll('tr[data-search]')).forEach(function (row) {
+      var hay = row.getAttribute('data-search') || '';
+      var matchSearch = !q || hay.indexOf(q) !== -1;
+      var memCount = parseInt(row.getAttribute('data-mem-count') || '0', 10) || 0;
+      var matchMode = true;
+      if (nsFilterMode === 'empty') matchMode = memCount === 0;
+      if (nsFilterMode === 'with') matchMode = memCount > 0;
+      row.style.display = (matchSearch && matchMode) ? '' : 'none';
+    });
+    setFilterPressed();
+  }
+  function toggleMode(mode) {
+    nsFilterMode = (nsFilterMode === mode) ? 'all' : mode;
+    applyNsFilters();
+  }
+  if (filterAll) filterAll.addEventListener('click', function () { nsFilterMode = 'all'; applyNsFilters(); });
+  if (filterEmpty) filterEmpty.addEventListener('click', function () { toggleMode('empty'); });
+  if (filterWith) filterWith.addEventListener('click', function () { toggleMode('with'); });
+  if (input) input.addEventListener('input', applyNsFilters);
+  setFilterPressed();
+
+  /* Edit namespace popup */
+  var editBackdrop = document.getElementById('editNsWizard');
+  var editForm = document.getElementById('editNsForm');
+  var editStep1 = document.getElementById('editStep1');
+  var editStep2 = document.getElementById('editStep2');
+  var editName = document.getElementById('editName');
+  var editDesc = document.getElementById('editDesc');
+  var editId = document.getElementById('editId');
+  var editKind = document.getElementById('editKind');
+  var editNameCount = document.getElementById('editNameCount');
+  var editDescCount = document.getElementById('editDescCount');
+  var editNameError = document.getElementById('editNameError');
+  var editCancel = document.getElementById('editCancel');
+  var editContinue = document.getElementById('editContinue');
+  var editBack = document.getElementById('editBack');
+  var editChoiceExisting = document.getElementById('editChoiceExisting');
+  var editChoiceInitial = document.getElementById('editChoiceInitial');
+  var editPanelExisting = document.getElementById('editPanelExisting');
+  var editPanelInitial = document.getElementById('editPanelInitial');
+  var editMemList = document.getElementById('editMemList');
+  var editMemSearch = document.getElementById('editMemSearch');
+  var editMemEmpty = document.getElementById('editMemEmpty');
+  var editMemCount = document.getElementById('editMemCount');
+  var editSelectAll = document.getElementById('editSelectAll');
+  var editMemTitle = document.getElementById('editMemTitle');
+  var editMemContent = document.getElementById('editMemContent');
+  var editMemTitleError = document.getElementById('editMemTitleError');
+  var editMemContentError = document.getElementById('editMemContentError');
+  var editMemContentCount = document.getElementById('editMemContentCount');
+  var editCreateMemFlag = document.getElementById('editCreateMemFlag');
+  var editPendingTitle = document.getElementById('editPendingTitle');
+  var editPendingContent = document.getElementById('editPendingContent');
+
+  function getEditChecks() {
+    return editMemList ? Array.from(editMemList.querySelectorAll('input.edit-mem-cb')) : [];
+  }
+  function updateEditMemCount() {
+    var n = getEditChecks().filter(function (c) { return c.checked; }).length;
+    if (editMemCount) editMemCount.textContent = n === 1 ? '1 selected' : n + ' selected';
+  }
+
+  function resetEditSteps() {
+    editStep1.hidden = false;
+    editStep2.hidden = true;
+    if (editChoiceExisting) editChoiceExisting.setAttribute('aria-pressed', 'false');
+    if (editChoiceInitial) editChoiceInitial.setAttribute('aria-pressed', 'false');
+    if (editPanelExisting) editPanelExisting.hidden = true;
+    if (editPanelInitial) editPanelInitial.hidden = true;
+    getEditChecks().forEach(function (c) { c.checked = false; });
+    updateEditMemCount();
+    if (editCreateMemFlag) editCreateMemFlag.value = '';
+    if (editPendingTitle) editPendingTitle.value = '';
+    if (editPendingContent) editPendingContent.value = '';
+    if (editMemTitle) editMemTitle.value = '';
+    if (editMemContent) editMemContent.value = '';
+    if (editMemContentCount) editMemContentCount.textContent = '0';
+    if (editMemTitleError) editMemTitleError.hidden = true;
+    if (editMemContentError) editMemContentError.hidden = true;
+  }
+
+  function openEditModal(btn) {
+    var id = btn.getAttribute('data-id');
+    editForm.action = '/namespaces/' + id + '/edit';
+    editName.value = btn.getAttribute('data-name') || '';
+    editDesc.value = btn.getAttribute('data-desc') || '';
+    editId.value = btn.getAttribute('data-nsid') || '';
+    editKind.value = btn.getAttribute('data-kind') || 'general';
+    editNameCount.textContent = editName.value.length;
+    editDescCount.textContent = editDesc.value.length;
+    editNameError.hidden = true;
+    resetEditSteps();
+    /* pre-check memories already in this namespace */
+    var nsName = (btn.getAttribute('data-name') || '').toLowerCase().trim();
+    if (nsName && editMemList) {
+      editMemList.querySelectorAll('.nsw-mem-item').forEach(function (el) {
+        var ns = (el.getAttribute('data-namespace') || '').toLowerCase().trim();
+        var cb = el.querySelector('input.edit-mem-cb');
+        if (cb && ns && ns === nsName) cb.checked = true;
+      });
+      updateEditMemCount();
+    }
+    editBackdrop.hidden = false;
+    editBackdrop.setAttribute('aria-hidden', 'false');
+    setTimeout(function () { editName.focus(); }, 40);
+  }
+  function closeEditModal() {
+    editBackdrop.hidden = true;
+    editBackdrop.setAttribute('aria-hidden', 'true');
+  }
+  document.querySelectorAll('.ns-edit-btn').forEach(function (btn) {
+    btn.addEventListener('click', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      openEditModal(btn);
+    });
+  });
+  if (editCancel) editCancel.addEventListener('click', closeEditModal);
+  if (editBackdrop) {
+    editBackdrop.addEventListener('click', function (e) {
+      if (e.target === editBackdrop) closeEditModal();
+    });
+  }
+  if (editName) editName.addEventListener('input', function () { editNameCount.textContent = editName.value.length; });
+  if (editDesc) editDesc.addEventListener('input', function () { editDescCount.textContent = editDesc.value.length; });
+  var editCopy = document.getElementById('editCopyId');
+  if (editCopy) {
+    editCopy.addEventListener('click', function () {
+      var val = editId.value || '';
+      var btn = this;
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(val).then(function () {
+          btn.classList.add('is-copied');
+          setTimeout(function () { btn.classList.remove('is-copied'); }, 1200);
+        });
+      }
+    });
+  }
+  if (editContinue) {
+    editContinue.addEventListener('click', function () {
+      if (!(editName.value || '').trim()) {
+        editNameError.hidden = false;
+        editName.focus();
+        return;
+      }
+      editNameError.hidden = true;
+      editStep1.hidden = true;
+      editStep2.hidden = false;
+      /* if memories already belong to this ns, open existing panel with them selected */
+      var any = getEditChecks().some(function (c) { return c.checked; });
+      if (any && editChoiceExisting) {
+        editChoiceExisting.setAttribute('aria-pressed', 'true');
+        editPanelExisting.hidden = false;
+        editChoiceInitial.setAttribute('aria-pressed', 'false');
+        editPanelInitial.hidden = true;
+        updateEditMemCount();
+      }
+    });
+  }
+  if (editBack) {
+    editBack.addEventListener('click', function () {
+      editStep2.hidden = true;
+      editStep1.hidden = false;
+    });
+  }
+  if (editChoiceExisting) {
+    editChoiceExisting.addEventListener('click', function () {
+      var on = editChoiceExisting.getAttribute('aria-pressed') !== 'true';
+      editChoiceExisting.setAttribute('aria-pressed', on ? 'true' : 'false');
+      editPanelExisting.hidden = !on;
+      if (on) {
+        editChoiceInitial.setAttribute('aria-pressed', 'false');
+        editPanelInitial.hidden = true;
+        editCreateMemFlag.value = '';
+        editPendingTitle.value = '';
+        editPendingContent.value = '';
+      }
+    });
+  }
+  if (editChoiceInitial) {
+    editChoiceInitial.addEventListener('click', function () {
+      var on = editChoiceInitial.getAttribute('aria-pressed') !== 'true';
+      editChoiceInitial.setAttribute('aria-pressed', on ? 'true' : 'false');
+      editPanelInitial.hidden = !on;
+      if (on) {
+        editChoiceExisting.setAttribute('aria-pressed', 'false');
+        editPanelExisting.hidden = true;
+        getEditChecks().forEach(function (c) { c.checked = false; });
+        updateEditMemCount();
+      }
+      if (!on) {
+        editCreateMemFlag.value = '';
+        editPendingTitle.value = '';
+        editPendingContent.value = '';
+      }
+    });
+  }
+  if (editMemList) editMemList.addEventListener('change', updateEditMemCount);
+  if (editMemSearch && editMemList) {
+    editMemSearch.addEventListener('input', function () {
+      var q = (editMemSearch.value || '').toLowerCase().trim();
+      var vis = 0;
+      editMemList.querySelectorAll('.nsw-mem-item').forEach(function (el) {
+        var ok = !q || (el.getAttribute('data-search') || '').indexOf(q) !== -1;
+        el.hidden = !ok;
+        if (ok) vis++;
+      });
+      if (editMemEmpty) editMemEmpty.hidden = vis > 0;
+    });
+  }
+  if (editSelectAll) {
+    editSelectAll.addEventListener('click', function () {
+      getEditChecks().forEach(function (c) {
+        var row = c.closest('.nsw-mem-item');
+        if (row && !row.hidden) c.checked = true;
+      });
+      updateEditMemCount();
+    });
+  }
+  if (editMemContent) {
+    editMemContent.addEventListener('input', function () {
+      editMemContentCount.textContent = editMemContent.value.length;
+    });
+  }
+  if (editForm) {
+    editForm.addEventListener('submit', function (e) {
+      if (!(editName.value || '').trim()) {
+        e.preventDefault();
+        editStep2.hidden = true;
+        editStep1.hidden = false;
+        editNameError.hidden = false;
+        editName.focus();
+        return;
+      }
+      var wantInitial = editChoiceInitial && editChoiceInitial.getAttribute('aria-pressed') === 'true';
+      if (wantInitial) {
+        var mt = (editMemTitle.value || '').trim();
+        var mc = (editMemContent.value || '').trim();
+        var ok = true;
+        if (!mt) { editMemTitleError.hidden = false; ok = false; } else editMemTitleError.hidden = true;
+        if (!mc) { editMemContentError.hidden = false; ok = false; } else editMemContentError.hidden = true;
+        if (!ok) { e.preventDefault(); return; }
+        editCreateMemFlag.value = '1';
+        editPendingTitle.value = mt;
+        editPendingContent.value = mc;
+      } else {
+        editCreateMemFlag.value = '';
+        editPendingTitle.value = '';
+        editPendingContent.value = '';
+      }
+      if (!editChoiceExisting || editChoiceExisting.getAttribute('aria-pressed') !== 'true') {
+        getEditChecks().forEach(function (c) { c.checked = false; });
+      }
+    });
+  }
+
+  form.addEventListener('submit', function (e) {
+    var n = (nameInput.value || '').trim();
+    if (!n) {
+      e.preventDefault();
+      step2.hidden = true;
+      step1.hidden = false;
+      nameError.hidden = false;
+      nameInput.focus();
+      return;
+    }
+
+    var wantInitial = choiceInitial.getAttribute('aria-pressed') === 'true';
+    if (wantInitial) {
+      var t = (memTitle.value || '').trim();
+      var c = (memContent.value || '').trim();
+      var ok = true;
+      if (!t) { memTitleError.hidden = false; ok = false; } else memTitleError.hidden = true;
+      if (!c) { memContentError.hidden = false; ok = false; } else memContentError.hidden = true;
+      if (!ok) {
+        e.preventDefault();
+        return;
+      }
+      createMemFlag.value = '1';
+      pendingTitle.value = t;
+      pendingContent.value = c;
+    } else {
+      createMemFlag.value = '';
+      pendingTitle.value = '';
+      pendingContent.value = '';
+    }
+
+    /* if existing not selected, uncheck all so none are submitted */
+    if (choiceExisting.getAttribute('aria-pressed') !== 'true') {
+      getChecks().forEach(function (c) { c.checked = false; });
+    }
+
+    createBtn.classList.add('is-loading');
+  });
+})();
+</script>
+{% endblock %}

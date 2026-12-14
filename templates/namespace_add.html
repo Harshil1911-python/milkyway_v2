@@ -1,0 +1,933 @@
+{% extends "base.html" %}
+{% set active = 'namespaces' %}
+{% block title %}Milkyway | Create Namespace{% endblock %}
+{% block content %}
+<div class="page ns-create">
+
+  <!-- Page header -->
+  <div class="ns-top">
+    <div class="ns-top-text">
+      <nav class="ns-crumb" aria-label="Breadcrumb">
+        <a href="{{ url_for('namespaces_page') }}" data-full-reload>Namespaces</a>
+        <span aria-hidden="true">/</span>
+        <span>Create</span>
+      </nav>
+      <h1>Create Namespace</h1>
+      <p class="ns-lead">Organize Your Environment</p>
+    </div>
+    <div class="ns-top-actions">
+      <a href="{{ url_for('namespaces_page') }}" class="btn-secondary ns-action-btn" data-full-reload>Cancel</a>
+      <button type="submit" form="nsCreateForm" class="btn-primary ns-action-btn" id="submitBtn">
+        <span class="ns-btn-label">Create Namespace</span>
+        <span class="ns-btn-loading" hidden>Creating…</span>
+      </button>
+    </div>
+  </div>
+
+  <form method="POST" action="{{ url_for('add_namespace') }}" id="nsCreateForm" data-full-reload class="ns-form">
+
+    <!-- Basics -->
+    <section class="ns-panel">
+      <header class="ns-panel-head">
+        <h2>Basic Information</h2>
+        <p>Name and identity for this namespace.</p>
+      </header>
+
+      <div class="ns-grid-2">
+        <div class="ns-field">
+          <label for="nsName">Name <span class="ns-req">*</span></label>
+          <input id="nsName" type="text" name="name" required maxlength="50"
+                 placeholder="Customer Support" autocomplete="off" autofocus>
+          <div class="ns-field-foot">
+            <span class="ns-error" id="nameError" hidden>A name is required.</span>
+            <span class="ns-counter"><span id="nameCount">0</span>/50</span>
+          </div>
+        </div>
+        <div class="ns-field">
+          <label for="nsId">Namespace ID</label>
+          <div class="ns-id">
+            <input id="nsId" type="text" value="{{ default_namespace_id }}" readonly tabindex="-1">
+            <input type="hidden" name="namespace_id" value="{{ default_namespace_id }}">
+            <button type="button" class="ns-id-copy" id="copyNsId" title="Copy ID" aria-label="Copy namespace ID">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="ns-field">
+        <label for="nsDesc">Description <span class="ns-opt">Optional</span></label>
+        <textarea id="nsDesc" name="description" rows="3" maxlength="500"
+                  placeholder="Store customer support related memories"></textarea>
+        <div class="ns-field-foot">
+          <span></span>
+          <span class="ns-counter"><span id="descCount">0</span>/500</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Memories -->
+    <section class="ns-panel">
+      <header class="ns-panel-head">
+        <h2>Attach Existing Memories</h2>
+        <p>Optionally bring memories into this namespace.</p>
+      </header>
+
+      {% if memories %}
+      <div class="ns-picker" id="memPicker">
+        <div class="ns-picker-bar">
+          <div class="ns-picker-search">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+            <input type="search" id="memSearch" placeholder="Search by title or ID" autocomplete="off" aria-label="Search memories">
+          </div>
+          <button type="button" class="ns-link-btn" id="selectAllBtn">Select all</button>
+        </div>
+        <div class="ns-picker-list" id="memList">
+          {% for m in memories %}
+          <label class="ns-pick" data-search="{{ (m.title or '')|lower }} {{ (m.memory_id or '')|lower }}">
+            <input type="checkbox" name="group_memory_ids" value="{{ m.id }}">
+            <span class="ns-pick-icon" aria-hidden="true">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+            </span>
+            <span class="ns-pick-body">
+              <span class="ns-pick-title">{{ m.title or 'Untitled' }}</span>
+              {% if m.memory_id %}<span class="ns-pick-meta">{{ m.memory_id }}</span>
+              {% elif m.namespace %}<span class="ns-pick-meta">{{ m.namespace }}</span>{% endif %}
+            </span>
+            <span class="ns-pick-tag">Selected</span>
+          </label>
+          {% endfor %}
+        </div>
+        <div class="ns-picker-empty" id="memEmpty" hidden>No matching memories</div>
+        <div class="ns-picker-foot">
+          <span id="memSelectedCount">0 selected</span>
+          <button type="button" class="ns-link-btn" id="clearSelectionBtn">Clear</button>
+        </div>
+      </div>
+      {% else %}
+      <p class="ns-empty-note">No memories yet. You can add one below, or create them later.</p>
+      {% endif %}
+    </section>
+
+    <!-- Initial memory -->
+    <section class="ns-panel ns-panel-last">
+      <div class="ns-toggle-row">
+        <div>
+          <h2>Initial Memory <span class="ns-opt">Optional</span></h2>
+          <p>Start this namespace with a first memory.</p>
+        </div>
+        <label class="ns-switch" for="createMemToggle">
+          <input type="checkbox" id="createMemToggle" aria-controls="memModal">
+          <span class="ns-switch-track" aria-hidden="true"></span>
+        </label>
+      </div>
+
+      <input type="hidden" name="kind" value="general">
+      <input type="hidden" name="create_memory" id="createMemoryFlag" value="">
+      <input type="hidden" name="new_memory_title" id="pendingMemTitle" value="">
+      <input type="hidden" name="new_memory_content" id="pendingMemContent" value="">
+
+      <div class="ns-pending" id="pendingPreview" hidden>
+        <div class="ns-pending-inner">
+          <span class="ns-pending-badge">New</span>
+          <div class="ns-pending-copy">
+            <strong id="pendingPreviewTitle">—</strong>
+            <span id="pendingPreviewContent"></span>
+          </div>
+          <div class="ns-pending-btns">
+            <button type="button" class="ns-link-btn" id="editPendingBtn">Edit</button>
+            <button type="button" class="ns-link-btn ns-link-danger" id="removePendingBtn">Remove</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="ns-footer-actions">
+      <a href="{{ url_for('namespaces_page') }}" class="btn-secondary ns-action-btn" data-full-reload>Cancel</a>
+      <button type="submit" class="btn-primary ns-action-btn" id="submitBtnBottom">
+        <span class="ns-btn-label">Create Namespace</span>
+        <span class="ns-btn-loading" hidden>Creating…</span>
+      </button>
+    </div>
+  </form>
+</div>
+
+<!-- Modal -->
+<div class="ns-modal-backdrop" id="memModal" hidden aria-hidden="true">
+  <div class="ns-modal" role="dialog" aria-modal="true" aria-labelledby="memModalTitle">
+    <header class="ns-modal-head">
+      <div>
+        <h2 id="memModalTitle">Create Initial Memory</h2>
+        <p>Add the first memory to this namespace.</p>
+      </div>
+      <button type="button" class="ns-modal-x" id="closeMemModal" aria-label="Close">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </header>
+    <div class="ns-modal-body">
+      <div class="ns-field">
+        <label for="modalMemName">Memory name <span class="ns-req">*</span></label>
+        <input id="modalMemName" type="text" placeholder="Enter memory name" maxlength="200" autocomplete="off">
+        <p class="ns-error" id="modalNameError" hidden>Memory name is required.</p>
+      </div>
+      <div class="ns-field">
+        <label for="modalMemContent">Content <span class="ns-req">*</span></label>
+        <textarea id="modalMemContent" rows="5" placeholder="Write your memory content here" maxlength="5000"></textarea>
+        <div class="ns-field-foot">
+          <p class="ns-error" id="modalContentError" hidden>Content is required.</p>
+          <span class="ns-counter"><span id="modalContentCount">0</span>/5000</span>
+        </div>
+      </div>
+    </div>
+    <footer class="ns-modal-foot">
+      <button type="button" class="btn-secondary" id="cancelMemModal">Cancel</button>
+      <button type="button" class="btn-primary" id="saveMemModal">Add Memory</button>
+    </footer>
+  </div>
+</div>
+
+<style>
+/* ── Page shell ── */
+.ns-create {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 8px 0 40px;
+}
+
+/* ── Header ── */
+.ns-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 28px;
+}
+.ns-crumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+  margin-bottom: 10px;
+}
+.ns-crumb a {
+  color: var(--text-muted);
+  text-decoration: none;
+  transition: color .15s;
+}
+.ns-crumb a:hover { color: var(--text); }
+.ns-top h1 {
+  margin: 0 0 6px;
+  font-size: 1.625rem;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  color: var(--text);
+  line-height: 1.2;
+}
+.ns-lead {
+  margin: 0;
+  font-size: 0.9375rem;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+.ns-top-actions {
+  display: flex;
+  gap: 10px;
+  flex-shrink: 0;
+  padding-top: 4px;
+}
+.ns-action-btn {
+  min-width: 132px;
+  justify-content: center;
+  height: 40px;
+  font-weight: 550;
+}
+#submitBtn.is-loading .ns-btn-label,
+#submitBtnBottom.is-loading .ns-btn-label { display: none; }
+#submitBtn.is-loading .ns-btn-loading,
+#submitBtnBottom.is-loading .ns-btn-loading { display: inline; }
+#submitBtn.is-loading,
+#submitBtnBottom.is-loading { opacity: 0.7; pointer-events: none; }
+
+/* ── Panels ── */
+.ns-panel {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 24px 26px;
+  margin-bottom: 16px;
+  box-shadow: var(--shadow);
+}
+.ns-panel-last { margin-bottom: 0; }
+.ns-panel-head {
+  margin-bottom: 20px;
+}
+.ns-panel-head h2,
+.ns-toggle-row h2 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text);
+  letter-spacing: -0.01em;
+}
+.ns-panel-head p,
+.ns-toggle-row p {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+/* ── Fields ── */
+.ns-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+  margin-bottom: 4px;
+}
+.ns-field { margin-bottom: 16px; }
+.ns-field:last-child { margin-bottom: 0; }
+.ns-field > label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  font-size: 0.8125rem;
+  font-weight: 550;
+  color: var(--text-secondary);
+}
+.ns-req { color: #ef4444; }
+.ns-opt {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  background: var(--bg-muted);
+  border: 1px solid var(--border);
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+.ns-field input[type="text"],
+.ns-field input[type="search"],
+.ns-field textarea,
+.ns-modal input[type="text"],
+.ns-modal textarea {
+  width: 100%;
+  padding: 11px 13px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-muted);
+  color: var(--text);
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  transition: border-color .15s, box-shadow .15s, background .15s;
+}
+.ns-field textarea,
+.ns-modal textarea {
+  resize: vertical;
+  min-height: 88px;
+  line-height: 1.5;
+}
+.ns-field input:hover,
+.ns-field textarea:hover,
+.ns-modal input:hover,
+.ns-modal textarea:hover {
+  border-color: var(--border-strong);
+}
+.ns-field input:focus,
+.ns-field textarea:focus,
+.ns-modal input:focus,
+.ns-modal textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  background: var(--bg-elevated);
+}
+.ns-field-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  min-height: 18px;
+}
+.ns-counter {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  margin-left: auto;
+}
+.ns-error {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: #ef4444;
+}
+.ns-empty-note {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--text-muted);
+  padding: 4px 0;
+}
+
+/* ── Namespace ID ── */
+.ns-id {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-muted);
+  overflow: hidden;
+  transition: border-color .15s, box-shadow .15s;
+}
+.ns-id:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.ns-id input {
+  flex: 1;
+  border: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  border-radius: 0 !important;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.875rem !important;
+  color: var(--text-secondary);
+  padding: 11px 13px !important;
+}
+.ns-id-copy {
+  width: 42px;
+  border: 0;
+  border-left: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: color .15s, background .15s;
+}
+.ns-id-copy:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+}
+.ns-id-copy.is-copied { color: var(--success, #22c55e); }
+
+/* ── Memory picker ── */
+.ns-picker {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--bg-muted);
+}
+.ns-picker-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+.ns-picker-search {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+}
+.ns-picker-search input {
+  flex: 1;
+  border: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  padding: 4px 0 !important;
+  font-size: 0.875rem !important;
+  color: var(--text);
+}
+.ns-link-btn {
+  background: none;
+  border: 0;
+  padding: 4px 8px;
+  font-size: 0.8125rem;
+  font-weight: 550;
+  color: var(--text-secondary);
+  cursor: pointer;
+  border-radius: 6px;
+  white-space: nowrap;
+  transition: color .12s, background .12s;
+}
+.ns-link-btn:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+.ns-link-danger { color: #ef4444 !important; }
+.ns-link-danger:hover { background: rgba(239, 68, 68, 0.08) !important; }
+
+.ns-picker-list {
+  max-height: 200px;
+  overflow-y: auto;
+  padding: 6px;
+}
+.ns-pick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  cursor: pointer;
+  margin: 0;
+  border: 1px solid transparent;
+  transition: background .12s, border-color .12s;
+}
+.ns-pick:hover { background: color-mix(in srgb, var(--text) 3.5%, transparent); }
+.ns-pick:has(input:checked) {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.ns-pick input {
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.ns-pick-icon {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  display: grid;
+  place-items: center;
+}
+.ns-pick-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ns-pick-title {
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ns-pick-meta {
+  font-size: 0.75rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--text-muted);
+}
+.ns-pick-tag {
+  flex-shrink: 0;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  padding: 3px 9px;
+  border-radius: 999px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  opacity: 0;
+  transform: scale(0.92);
+  transition: opacity .15s, transform .15s;
+}
+.ns-pick:has(input:checked) .ns-pick-tag {
+  opacity: 1;
+  transform: scale(1);
+}
+.ns-picker-empty {
+  padding: 28px 16px;
+  text-align: center;
+  font-size: 0.875rem;
+  color: var(--text-muted);
+}
+.ns-picker-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 14px;
+  border-top: 1px solid var(--border);
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+  background: var(--bg-elevated);
+}
+
+/* ── Toggle row ── */
+.ns-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+.ns-switch {
+  position: relative;
+  display: inline-flex;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.ns-switch input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+.ns-switch-track {
+  width: 44px;
+  height: 26px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  position: relative;
+  transition: background .2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.ns-switch-track::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0,0,0,.2);
+  transition: transform .2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.ns-switch input:checked + .ns-switch-track {
+  background: var(--accent);
+}
+.ns-switch input:checked + .ns-switch-track::after {
+  transform: translateX(18px);
+}
+.ns-switch input:focus-visible + .ns-switch-track {
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* ── Pending card ── */
+.ns-pending { margin-top: 18px; }
+.ns-pending-inner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 11px;
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
+  background: var(--accent-soft);
+}
+.ns-pending-badge {
+  flex-shrink: 0;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 3px 8px;
+  border-radius: 999px;
+  color: var(--accent);
+  background: var(--bg-elevated);
+  border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
+}
+.ns-pending-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ns-pending-copy strong {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text);
+}
+.ns-pending-copy span {
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ns-pending-btns {
+  display: flex;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+/* ── Footer actions ── */
+.ns-footer-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+
+/* ── Modal ── */
+.ns-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  animation: nsFadeIn .15s ease;
+}
+.ns-modal-backdrop[hidden] { display: none !important; }
+@keyframes nsFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.ns-modal {
+  width: 100%;
+  max-width: 480px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  animation: nsSlideUp .2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes nsSlideUp {
+  from { opacity: 0; transform: translateY(12px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.ns-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 22px 24px 0;
+}
+.ns-modal-head h2 {
+  margin: 0 0 4px;
+  font-size: 1.125rem;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  color: var(--text);
+}
+.ns-modal-head p {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--text-muted);
+}
+.ns-modal-x {
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: background .12s, color .12s;
+}
+.ns-modal-x:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.ns-modal-body { padding: 20px 24px; }
+.ns-modal-body .ns-field { margin-bottom: 16px; }
+.ns-modal-body .ns-field:last-child { margin-bottom: 0; }
+.ns-modal-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 0 24px 22px;
+}
+
+/* ── Responsive ── */
+@media (max-width: 640px) {
+  .ns-create { padding: 0 0 32px; }
+  .ns-top { flex-direction: column; gap: 16px; }
+  .ns-top-actions { width: 100%; }
+  .ns-top-actions .ns-action-btn { flex: 1; }
+  .ns-grid-2 { grid-template-columns: 1fr; gap: 0; }
+  .ns-panel { padding: 20px 18px; }
+  .ns-footer-actions { flex-direction: column-reverse; }
+  .ns-footer-actions .ns-action-btn { width: 100%; }
+}
+</style>
+
+<script>
+(function () {
+  const nameInput = document.getElementById('nsName');
+  const descInput = document.getElementById('nsDesc');
+  const nameCount = document.getElementById('nameCount');
+  const descCount = document.getElementById('descCount');
+  const memSelectedCount = document.getElementById('memSelectedCount');
+  const form = document.getElementById('nsCreateForm');
+  const submitBtn = document.getElementById('submitBtn');
+  const submitBtnBottom = document.getElementById('submitBtnBottom');
+  const nameError = document.getElementById('nameError');
+
+  function updateName() { nameCount.textContent = nameInput.value.length; }
+  function updateDesc() { descCount.textContent = descInput.value.length; }
+  nameInput.addEventListener('input', updateName);
+  descInput.addEventListener('input', updateDesc);
+  updateName();
+  updateDesc();
+
+  document.getElementById('copyNsId').addEventListener('click', function () {
+    const id = document.getElementById('nsId').value;
+    const btn = this;
+    navigator.clipboard.writeText(id).then(function () {
+      btn.classList.add('is-copied');
+      setTimeout(function () { btn.classList.remove('is-copied'); }, 1400);
+    }).catch(function () {});
+  });
+
+  const memList = document.getElementById('memList');
+  const memSearch = document.getElementById('memSearch');
+  const memEmpty = document.getElementById('memEmpty');
+  const selectAllBtn = document.getElementById('selectAllBtn');
+  const clearSelectionBtn = document.getElementById('clearSelectionBtn');
+
+  function getChecks() {
+    return memList ? Array.from(memList.querySelectorAll('input[type="checkbox"]')) : [];
+  }
+  function updateMemCount() {
+    const n = getChecks().filter(function (c) { return c.checked; }).length;
+    if (memSelectedCount) memSelectedCount.textContent = n === 1 ? '1 selected' : n + ' selected';
+  }
+  if (memList) {
+    memList.addEventListener('change', updateMemCount);
+    updateMemCount();
+  }
+  if (memSearch && memList) {
+    memSearch.addEventListener('input', function () {
+      const q = (memSearch.value || '').toLowerCase().trim();
+      let vis = 0;
+      memList.querySelectorAll('.ns-pick').forEach(function (el) {
+        const ok = !q || (el.getAttribute('data-search') || '').indexOf(q) !== -1;
+        el.hidden = !ok;
+        if (ok) vis++;
+      });
+      if (memEmpty) memEmpty.hidden = vis > 0;
+    });
+  }
+  if (selectAllBtn) {
+    selectAllBtn.addEventListener('click', function () {
+      getChecks().forEach(function (c) {
+        const row = c.closest('.ns-pick');
+        if (row && !row.hidden) c.checked = true;
+      });
+      updateMemCount();
+    });
+  }
+  if (clearSelectionBtn) {
+    clearSelectionBtn.addEventListener('click', function () {
+      getChecks().forEach(function (c) { c.checked = false; });
+      updateMemCount();
+    });
+  }
+
+  const createMemToggle = document.getElementById('createMemToggle');
+  const memModal = document.getElementById('memModal');
+  const closeMemModal = document.getElementById('closeMemModal');
+  const cancelMemModal = document.getElementById('cancelMemModal');
+  const saveMemModal = document.getElementById('saveMemModal');
+  const modalMemName = document.getElementById('modalMemName');
+  const modalMemContent = document.getElementById('modalMemContent');
+  const modalNameError = document.getElementById('modalNameError');
+  const modalContentError = document.getElementById('modalContentError');
+  const modalContentCount = document.getElementById('modalContentCount');
+  const createMemoryFlag = document.getElementById('createMemoryFlag');
+  const pendingMemTitle = document.getElementById('pendingMemTitle');
+  const pendingMemContent = document.getElementById('pendingMemContent');
+  const pendingPreview = document.getElementById('pendingPreview');
+  const pendingPreviewTitle = document.getElementById('pendingPreviewTitle');
+  const pendingPreviewContent = document.getElementById('pendingPreviewContent');
+  const editPendingBtn = document.getElementById('editPendingBtn');
+  const removePendingBtn = document.getElementById('removePendingBtn');
+
+  function hasPending() {
+    return createMemoryFlag.value === '1' && (pendingMemTitle.value || '').trim();
+  }
+
+  function openModal() {
+    memModal.hidden = false;
+    memModal.setAttribute('aria-hidden', 'false');
+    modalMemName.value = pendingMemTitle.value || '';
+    modalMemContent.value = pendingMemContent.value || '';
+    modalContentCount.textContent = modalMemContent.value.length;
+    modalNameError.hidden = true;
+    modalContentError.hidden = true;
+    setTimeout(function () { modalMemName.focus(); }, 40);
+  }
+
+  function closeModal(fromCancel) {
+    memModal.hidden = true;
+    memModal.setAttribute('aria-hidden', 'true');
+    if (fromCancel && !hasPending()) createMemToggle.checked = false;
+  }
+
+  function showPending() {
+    const t = (pendingMemTitle.value || '').trim();
+    const c = (pendingMemContent.value || '').trim();
+    if (t) {
+      pendingPreview.hidden = false;
+      pendingPreviewTitle.textContent = t;
+      pendingPreviewContent.textContent = c || '';
+      createMemoryFlag.value = '1';
+      createMemToggle.checked = true;
+    } else {
+      pendingPreview.hidden = true;
+      createMemoryFlag.value = '';
+    }
+  }
+
+  function clearPending() {
+    pendingMemTitle.value = '';
+    pendingMemContent.value = '';
+    createMemoryFlag.value = '';
+    pendingPreview.hidden = true;
+    createMemToggle.checked = false;
+    modalMemName.value = '';
+    modalMemContent.value = '';
+    modalContentCount.textContent = '0';
+  }
+
+  createMemToggle.addEventListener('change', function () {
+    if (createMemToggle.checked) openModal();
+    else clearPending();
+  });
+  closeMemModal.addEventListener('click', function () { closeModal(true); });
+  cancelMemModal.addEventListener('click', function () { closeModal(true); });
+  memModal.addEventListener('click', function (e) {
+    if (e.target === memModal) closeModal(true);
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && !memModal.hidden) closeModal(true);
+  });
+  modalMemContent.addEventListener('input', function () {
+    modalContentCount.textContent = modalMemContent.value.length;
+  });
+  saveMemModal.addEventListener('click', function () {
+    const t = (modalMemName.value || '').trim();
+    const c = (modalMemContent.value || '').trim();
+    let ok = true;
+    if (!t) { modalNameError.hidden = false; ok = false; } else modalNameError.hidden = true;
+    if (!c) { modalContentError.hidden = false; ok = false; } else modalContentError.hidden = true;
+    if (!ok) return;
+    pendingMemTitle.value = t;
+    pendingMemContent.value = c;
+    createMemoryFlag.value = '1';
+    showPending();
+    closeModal(false);
+  });
+  editPendingBtn.addEventListener('click', function () { openModal(); });
+  removePendingBtn.addEventListener('click', function () { clearPending(); });
+
+  form.addEventListener('submit', function (e) {
+    const n = (nameInput.value || '').trim();
+    if (!n) {
+      e.preventDefault();
+      nameError.hidden = false;
+      nameInput.focus();
+      return;
+    }
+    nameError.hidden = true;
+    submitBtn.classList.add('is-loading');
+    submitBtnBottom.classList.add('is-loading');
+  });
+})();
+</script>
+{% endblock %}

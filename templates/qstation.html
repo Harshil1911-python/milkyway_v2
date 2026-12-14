@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% set active = 'qstation' %}
+{% block title %}Milkyway | Q. Station{% endblock %}
+{% block content %}
+<div class="page" style="max-width:960px;margin:0 auto;">
+  <header class="page-header">
+    <div class="page-header-text">
+      <h1>Q. Station</h1>
+      <p class="subtitle">Question station for exploring memories and context</p>
+    </div>
+  </header>
+  <section class="panel" style="border-radius:0;padding:24px;">
+    <p style="color:var(--text-muted);margin:0 0 16px;">Ask questions against your namespaces and memories.</p>
+    <textarea id="qsInput" rows="4" placeholder="Type your question" style="width:100%;border-radius:0;border:1px solid var(--border);background:var(--bg-muted);color:var(--text);padding:12px;font-size:0.95rem;"></textarea>
+    <div style="margin-top:12px;display:flex;justify-content:flex-end;">
+      <button type="button" class="btn-primary" style="border-radius:0;" id="qsAsk">Ask</button>
+    </div>
+    <div id="qsOut" style="margin-top:18px;color:var(--text-secondary);font-size:0.9rem;"></div>
+  </section>
+</div>
+<script>
+document.getElementById('qsAsk').addEventListener('click', function(){
+  var q = document.getElementById('qsInput').value.trim();
+  document.getElementById('qsOut').textContent = q ? ('Queued: ' + q) : 'Enter a question first';
+});
+</script>
+{% endblock %}

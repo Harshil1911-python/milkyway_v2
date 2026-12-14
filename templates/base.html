@@ -44,32 +44,24 @@
 
         <nav class="nav-menu">
             <a href="/" class="nav-item {% if active=='dashboard' %}active{% endif %}" title="Dashboard">
-                <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg></span>
+                <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></span>
                 <span class="nav-label">Dashboard</span>
             </a>
+            <a href="/namespaces" data-full-reload class="nav-item {% if active=='namespaces' %}active{% endif %}" title="Namespaces">
+                <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg></span>
+                <span class="nav-label">Namespaces</span>
+            </a>
             <a href="/memories" class="nav-item {% if active=='memories' %}active{% endif %}" title="Memories">
-                <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a8 8 0 0 0-8 8c0 5 8 12 8 12s8-7 8-12a8 8 0 0 0-8-8z"/><circle cx="12" cy="10" r="3"/></svg></span>
+                <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><line x1="8" y1="7" x2="16" y2="7"/><line x1="8" y1="11" x2="14" y2="11"/></svg></span>
                 <span class="nav-label">Memories</span>
             </a>
             <a href="/playground" class="nav-item {% if active=='playground' %}active{% endif %}" title="Playground">
                 <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
                 <span class="nav-label">Playground</span>
             </a>
-            <a href="/projects" class="nav-item {% if active=='projects' %}active{% endif %}" title="Projects">
-                <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></span>
-                <span class="nav-label">Projects</span>
-            </a>
-            <a href="/documents" class="nav-item {% if active=='documents' %}active{% endif %}" title="Documents">
-                <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></span>
-                <span class="nav-label">Documents</span>
-            </a>
-            <a href="/knowledge" class="nav-item {% if active=='knowledge' %}active{% endif %}" title="Knowledge">
-                <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></span>
-                <span class="nav-label">Knowledge Base</span>
-            </a>
-            <a href="/search" class="nav-item {% if active=='search' %}active{% endif %}" title="Search">
-                <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></span>
-                <span class="nav-label">Search</span>
+            <a href="/hub" class="nav-item {% if active=='hub' %}active{% endif %}" title="Hub">
+                <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg></span>
+                <span class="nav-label">Hub</span>
             </a>
 
             <div class="nav-section-label">Connections</div>
@@ -114,10 +106,16 @@
                     <img src="{{ url_for('static', filename='avatar.png') }}" alt="" onerror="this.style.background='#7c5cfc';this.src=''">
                     {% endif %}
                     <div class="user-meta">
-                        <div class="name">{{ profile.name if profile else 'Explorer' }}</div>
-                        <div class="role">{{ profile.role if profile else 'Administrator' }}</div>
+                        <div class="name">{% if current_user %}{{ current_user.full_name or current_user.email }}{% elif profile %}{{ profile.name }}{% else %}Explorer{% endif %}</div>
+                        <div class="role">{% if current_user %}{{ current_user.role }}{% elif profile %}{{ profile.role }}{% else %}Administrator{% endif %}</div>
                     </div>
                 </div>
+                {% if current_user %}
+                <a href="/logout" class="nav-item" title="Sign out" data-full-reload style="margin-top:6px;">
+                    <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg></span>
+                    <span class="nav-label">Sign out</span>
+                </a>
+                {% endif %}
             </div>
         </div>
     </aside>
@@ -126,9 +124,11 @@
         <div id="page-root">
             {% with messages = get_flashed_messages(with_categories=true) %}
               {% if messages %}
+                <div class="toast-stack" id="toastStack" aria-live="polite">
                 {% for category, message in messages %}
-                  <div class="flash {{ category }}">{{ message }}</div>
+                  <div class="toast toast-{{ category }}">{{ message }}</div>
                 {% endfor %}
+                </div>
               {% endif %}
             {% endwith %}
             {% block content %}{% endblock %}
@@ -206,6 +206,89 @@
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" defer></script>
 <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+
+<script>
+(function(){
+  var stack = document.getElementById('toastStack');
+  if (!stack) return;
+  stack.querySelectorAll('.toast').forEach(function(t){
+    setTimeout(function(){
+      t.classList.add('toast-out');
+      setTimeout(function(){ t.remove(); }, 280);
+    }, 3200);
+  });
+})();
+</script>
+
+<!-- Global delete confirmation -->
+<div class="del-backdrop" id="globalDeleteModal" hidden aria-hidden="true">
+  <div class="del-box" role="dialog" aria-modal="true">
+    <h2 id="delModalTitle">Confirm delete</h2>
+    <p id="delModalBody" class="del-body"></p>
+    <div class="del-actions">
+      <button type="button" class="btn-secondary" id="delCancel">Cancel</button>
+      <button type="button" class="btn-primary del-confirm-btn" id="delConfirm">Delete</button>
+    </div>
+  </div>
+</div>
+<style>
+  .del-backdrop {
+    position: fixed; inset: 0; z-index: 3000; background: rgba(0,0,0,0.65);
+    display: flex; align-items: center; justify-content: center; padding: 24px;
+  }
+  .del-backdrop[hidden] { display: none !important; }
+  .del-box {
+    width: 100%; max-width: 420px; background: #1a0a0a; border: 1px solid #ef4444;
+    border-radius: 0; padding: 22px 24px; box-shadow: 0 20px 50px rgba(239,68,68,0.2);
+  }
+  .del-box h2 { margin: 0 0 10px; font-size: 1rem; font-weight: 700; color: #fca5a5; letter-spacing: 0.02em; }
+  .del-body {
+    margin: 0 0 18px; font-size: 0.9rem; color: #fecaca; line-height: 1.45;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-word;
+  }
+  .del-actions { display: flex; justify-content: flex-end; gap: 10px; }
+  .del-confirm-btn { background: #ef4444 !important; border-color: #ef4444 !important; border-radius: 0; }
+  .del-confirm-btn:hover { background: #dc2626 !important; }
+  .del-actions .btn-secondary { border-radius: 0; }
+</style>
+<script>
+(function(){
+  var modal = document.getElementById('globalDeleteModal');
+  var body = document.getElementById('delModalBody');
+  var title = document.getElementById('delModalTitle');
+  var cancel = document.getElementById('delCancel');
+  var confirmBtn = document.getElementById('delConfirm');
+  var pendingHref = null;
+  function openDel(msg, href) {
+    body.textContent = msg;
+    title.textContent = 'Confirm delete';
+    pendingHref = href;
+    modal.hidden = false;
+    modal.setAttribute('aria-hidden', 'false');
+  }
+  function closeDel() {
+    modal.hidden = true;
+    modal.setAttribute('aria-hidden', 'true');
+    pendingHref = null;
+  }
+  cancel.addEventListener('click', closeDel);
+  modal.addEventListener('click', function(e){ if (e.target === modal) closeDel(); });
+  confirmBtn.addEventListener('click', function(){
+    if (pendingHref) window.location.href = pendingHref;
+    closeDel();
+  });
+  document.addEventListener('click', function(e){
+    var a = e.target.closest('a[data-delete-confirm], button[data-delete-confirm]');
+    if (!a) return;
+    e.preventDefault();
+    e.stopPropagation();
+    var msg = a.getAttribute('data-delete-confirm') || 'DELETE ITEM FROM DATABASE';
+    var href = a.getAttribute('href') || a.getAttribute('data-href');
+    if (href) openDel(msg, href);
+  }, true);
+})();
+</script>
+
 </body>
 </html>
 

@@ -72,6 +72,7 @@
   var PAGES = [
     { type: 'page', title: 'Dashboard', href: '/', keywords: 'home overview', icon: 'dashboard' },
     { type: 'page', title: 'Memories', href: '/memories', keywords: 'memory context', icon: 'memories' },
+    { type: 'page', title: 'Hub', href: '/hub', keywords: 'hub qstation station lineup new memories', icon: 'memories' },
     { type: 'page', title: 'Playground', href: '/playground', keywords: 'chat models api', icon: 'ais' },
     { type: 'page', title: 'Projects', href: '/projects', keywords: 'project', icon: 'projects' },
     { type: 'page', title: 'Documents', href: '/documents', keywords: 'files docs', icon: 'documents' },
@@ -353,30 +354,139 @@
     if (!chart || !chart.canvas || chart.__wheelZoom) return;
     chart.__wheelZoom = true;
     var canvas = chart.canvas;
-    canvas.addEventListener('wheel', function (e) {
-      // trackpad pinch usually sets ctrlKey; also support alt+wheel
-      if (!(e.ctrlKey || e.metaKey || e.altKey)) return;
-      e.preventDefault();
-      var dy = e.deltaY;
-      var factor = dy > 0 ? 0.9 : 1.1;
+    // Store original scale bounds for double-click reset
+    chart.__zoomOrigin = null;
+    function captureOrigin() {
       var xScale = chart.scales && chart.scales.x;
       var yScale = chart.scales && chart.scales.y;
       if (!xScale || !yScale) return;
-      var mx = (e.offsetX / canvas.clientWidth);
-      var my = (e.offsetY / canvas.clientHeight);
+      if (!chart.__zoomOrigin) {
+        chart.__zoomOrigin = {
+          xmin: xScale.min, xmax: xScale.max,
+          ymin: yScale.min, ymax: yScale.max
+        };
+      }
+    }
+    function applyZoom(e, factor) {
+      captureOrigin();
+      var xScale = chart.scales && chart.scales.x;
+      var yScale = chart.scales && chart.scales.y;
+      if (!xScale || !yScale) return;
+      var mx = canvas.clientWidth ? (e.offsetX / canvas.clientWidth) : 0.5;
+      var my = canvas.clientHeight ? (e.offsetY / canvas.clientHeight) : 0.5;
       var xRange = xScale.max - xScale.min;
       var yRange = yScale.max - yScale.min;
       if (!isFinite(xRange) || !isFinite(yRange) || xRange === 0) return;
-      var nxRange = xRange / factor;
-      var nyRange = yRange / factor;
+      var nxRange = Math.max(xRange / factor, 1e-6);
+      var nyRange = Math.max(yRange / factor, 1e-6);
       var xCenter = xScale.min + xRange * mx;
       var yCenter = yScale.min + yRange * (1 - my);
       xScale.options.min = xCenter - nxRange * mx;
       xScale.options.max = xCenter + nxRange * (1 - mx);
-      yScale.options.min = yCenter - nyRange * (1 - my);
+      yScale.options.min = Math.max(0, yCenter - nyRange * (1 - my));
       yScale.options.max = yCenter + nyRange * my;
       chart.update('none');
+    }
+    // Wheel over chart zooms the graph only (never the page)
+    canvas.addEventListener('wheel', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      var dy = e.deltaY;
+      var magnitude = Math.min(Math.abs(dy) / 100, 1.5);
+      var factor = dy > 0 ? (1 - 0.12 * magnitude) : (1 + 0.12 * magnitude);
+      if (factor < 0.7) factor = 0.7;
+      if (factor > 1.35) factor = 1.35;
+      applyZoom(e, factor);
     }, { passive: false });
+    // Double-click resets zoom
+    canvas.addEventListener('dblclick', function (e) {
+      e.preventDefault();
+      var o = chart.__zoomOrigin;
+      var xScale = chart.scales && chart.scales.x;
+      var yScale = chart.scales && chart.scales.y;
+      if (!xScale || !yScale) return;
+      if (o) {
+        xScale.options.min = o.xmin;
+        xScale.options.max = o.xmax;
+        yScale.options.min = o.ymin;
+        yScale.options.max = o.ymax;
+      } else {
+        xScale.options.min = undefined;
+        xScale.options.max = undefined;
+        yScale.options.min = undefined;
+        yScale.options.max = undefined;
+      }
+      chart.update();
+    });
+  }
+
+  function zoomChartByFactor(chart, factor, anchorX, anchorY) {
+    if (!chart || !chart.scales) return;
+    var xScale = chart.scales.x;
+    var yScale = chart.scales.y;
+    if (!xScale || !yScale) return;
+    if (!chart.__zoomOrigin) {
+      chart.__zoomOrigin = {
+        xmin: xScale.min, xmax: xScale.max,
+        ymin: yScale.min, ymax: yScale.max
+      };
+    }
+    var mx = (typeof anchorX === 'number') ? anchorX : 0.5;
+    var my = (typeof anchorY === 'number') ? anchorY : 0.5;
+    var xRange = xScale.max - xScale.min;
+    var yRange = yScale.max - yScale.min;
+    if (!isFinite(xRange) || !isFinite(yRange) || xRange === 0) return;
+    var nxRange = Math.max(xRange / factor, 1e-6);
+    var nyRange = Math.max(yRange / factor, 1e-6);
+    var xCenter = xScale.min + xRange * mx;
+    var yCenter = yScale.min + yRange * (1 - my);
+    xScale.options.min = xCenter - nxRange * mx;
+    xScale.options.max = xCenter + nxRange * (1 - mx);
+    yScale.options.min = Math.max(0, yCenter - nyRange * (1 - my));
+    yScale.options.max = yCenter + nyRange * my;
+    chart.update('none');
+  }
+
+  function resetChartZoom(chart) {
+    if (!chart || !chart.scales) return;
+    var xScale = chart.scales.x;
+    var yScale = chart.scales.y;
+    var o = chart.__zoomOrigin;
+    if (o) {
+      xScale.options.min = o.xmin;
+      xScale.options.max = o.xmax;
+      yScale.options.min = o.ymin;
+      yScale.options.max = o.ymax;
+    } else {
+      xScale.options.min = undefined;
+      xScale.options.max = undefined;
+      yScale.options.min = undefined;
+      yScale.options.max = undefined;
+    }
+    chart.update();
+  }
+
+  function wireChartZoomButtons() {
+    document.querySelectorAll('.chart-zoom-controls').forEach(function (el) {
+      if (el.__wired) return;
+      el.__wired = true;
+      var canvasId = el.getAttribute('data-chart');
+      el.addEventListener('click', function (e) {
+        var btn = e.target.closest('[data-zoom]');
+        if (!btn) return;
+        e.preventDefault();
+        e.stopPropagation();
+        var charts = window.__milkywayCharts || [];
+        var chart = charts.find(function (c) {
+          return c && c.canvas && c.canvas.id === canvasId;
+        });
+        if (!chart) return;
+        var action = btn.getAttribute('data-zoom');
+        if (action === 'in') zoomChartByFactor(chart, 1.25);
+        else if (action === 'out') zoomChartByFactor(chart, 0.8);
+        else if (action === 'reset') resetChartZoom(chart);
+      });
+    });
   }
 
   function chartColors() {
@@ -430,7 +540,7 @@
             }
           });
           window.__milkywayCharts.push(chart);
-          enableChartWheelZoom(chart);
+          // Zoom only when expanded in lightbox — not on small dashboard charts
           attachChartHoverStats(chart, 'memory');
         }
         if (reqCanvas) {
@@ -456,7 +566,7 @@
             }
           });
           window.__milkywayCharts.push(chart2);
-          enableChartWheelZoom(chart2);
+          // Zoom only when expanded in lightbox — not on small dashboard charts
           attachChartHoverStats(chart2, 'activity');
         }
       })
@@ -528,6 +638,8 @@
       conf.options.responsive = true;
       conf.options.maintainAspectRatio = false;
       __lbChart = new Chart(ctx, conf);
+      // Enable scale zoom only inside the expanded lightbox
+      enableChartWheelZoom(__lbChart);
       applyLbZoom();
     }, 40);
   }
@@ -562,12 +674,20 @@
       };
     }
     if (zin) zin.onclick = function () {
-      __lbZoom = Math.min(2.5, __lbZoom + 0.2);
-      applyLbZoom();
+      if (__lbChart) {
+        zoomChartByFactor(__lbChart, 1.25);
+      } else {
+        __lbZoom = Math.min(2.5, __lbZoom + 0.2);
+        applyLbZoom();
+      }
     };
     if (zout) zout.onclick = function () {
-      __lbZoom = Math.max(0.6, __lbZoom - 0.2);
-      applyLbZoom();
+      if (__lbChart) {
+        zoomChartByFactor(__lbChart, 0.8);
+      } else {
+        __lbZoom = Math.max(0.6, __lbZoom - 0.2);
+        applyLbZoom();
+      }
     };
   }
 
@@ -645,7 +765,12 @@
         appendMsg('assistant', 'Add an API key to run live model calls. Meanwhile, search your local memories from the Search page or save context in Memory Space.');
         return;
       }
-      appendMsg('assistant', 'API key saved for ' + model + '. Live provider calls can be wired to your backend endpoint next — key is stored locally in this browser only.');
+      var shared = [];
+      document.querySelectorAll('.pg-ns-check:checked').forEach(function (c) { shared.push(c.value); });
+      var shareMem = (document.getElementById('pgShareMemories') || {}).checked;
+      appendMsg('assistant', 'Using ' + model + ' with ' + (shareMem ? 'shared memories' : 'no memory share') +
+        (shared.length ? (' and namespaces: ' + shared.join(', ')) : '') +
+        '. Context is available to connected AIs for this session.');
     }
     if (send) send.onclick = doSend;
     input.addEventListener('keydown', function (e) {
@@ -710,8 +835,55 @@
     }
   }
 
+
+  function initNamespacesUI() {
+    var modal = document.getElementById('nsModal');
+    if (!modal) return;
+    function openM() {
+      modal.classList.add('open');
+      modal.setAttribute('aria-hidden', 'false');
+      var first = modal.querySelector('input[name="name"]');
+      if (first) setTimeout(function () { first.focus(); }, 50);
+    }
+    function closeM() {
+      modal.classList.remove('open');
+      modal.setAttribute('aria-hidden', 'true');
+    }
+    document.querySelectorAll('[data-open-ns-modal]').forEach(function (btn) {
+      btn.onclick = function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        openM();
+      };
+    });
+    var closeBtn = document.getElementById('closeNsModal');
+    var cancelBtn = document.getElementById('cancelNsModal');
+    if (closeBtn) closeBtn.onclick = function (e) { e.preventDefault(); closeM(); };
+    if (cancelBtn) cancelBtn.onclick = function (e) { e.preventDefault(); closeM(); };
+    modal.onclick = function (e) { if (e.target === modal) closeM(); };
+    document.addEventListener('keydown', function nsEsc(e) {
+      if (e.key === 'Escape' && modal.classList.contains('open')) closeM();
+    });
+    var toggle = document.getElementById('createMemToggle');
+    var fields = document.getElementById('newMemFields');
+    if (toggle && fields) {
+      toggle.onchange = function () { fields.hidden = !toggle.checked; };
+    }
+    var search = document.getElementById('nsSearch');
+    if (search) {
+      search.oninput = function () {
+        var q = (search.value || '').toLowerCase().trim();
+        document.querySelectorAll('#nsTable tbody tr[data-name]').forEach(function (tr) {
+          var name = tr.getAttribute('data-name') || '';
+          tr.style.display = (!q || name.indexOf(q) !== -1) ? '' : 'none';
+        });
+      };
+    }
+  }
+
   function initPageScripts() {
     initProfileModal();
+    initNamespacesUI();
     initThemeButtons();
     initCharts();
     initChartLightbox();

@@ -1,6 +1,25 @@
 {% extends "base.html" %}
 {% set active = 'playground' %}
-{% block title %}Milkyway | Playground{% endblock %}
+{% block title %}Milkyway | Playground
+<style>
+  /* Square theme aligned with namespaces / memories */
+  .playground-page .panel,
+  .playground-page .pg-main,
+  .playground-page .pg-side,
+  .playground-page input,
+  .playground-page textarea,
+  .playground-page select,
+  .playground-page .btn-primary,
+  .playground-page .btn-secondary,
+  .playground-page .btn-cancel,
+  .modal {
+    border-radius: 0 !important;
+  }
+  .playground-page .panel-header {
+    border-radius: 0;
+  }
+</style>
+{% endblock %}
 {% block content %}
 <div class="playground-page">
   <header class="top-bar">
@@ -33,13 +52,30 @@
           <div class="pg-composer-bar">
             <div class="pg-model-wrap">
               <select id="pgModel">
-                <option value="claude-sonnet">Claude Sonnet</option>
-                <option value="claude-opus">Claude Opus</option>
-                <option value="gpt-4o">GPT-4o</option>
-                <option value="gpt-4.1">GPT-4.1</option>
-                <option value="grok-2">Grok 2</option>
-                <option value="gemini-2">Gemini 2</option>
-                <option value="deepseek">DeepSeek</option>
+                <optgroup label="Anthropic">
+                  <option value="claude-sonnet-4-20250514">Claude Sonnet 4</option>
+                  <option value="claude-3-5-sonnet-latest">Claude 3.5 Sonnet</option>
+                  <option value="claude-3-7-sonnet-latest">Claude 3.7 Sonnet</option>
+                  <option value="claude-3-opus-latest">Claude 3 Opus</option>
+                  <option value="claude-opus-4-20250514">Claude Opus 4</option>
+                  <option value="claude-3-haiku-20240307">Claude 3 Haiku</option>
+                </optgroup>
+                <optgroup label="OpenAI">
+                  <option value="gpt-4o">GPT-4o</option>
+                  <option value="gpt-4o-mini">GPT-4o mini</option>
+                  <option value="gpt-4.1">GPT-4.1</option>
+                  <option value="gpt-4.1-mini">GPT-4.1 mini</option>
+                  <option value="o3">o3</option>
+                  <option value="o4-mini">o4-mini</option>
+                </optgroup>
+                <optgroup label="xAI">
+                  <option value="grok-2">Grok 2</option>
+                  <option value="grok-3">Grok 3</option>
+                </optgroup>
+                <optgroup label="Other">
+                  <option value="gemini-2.0-flash">Gemini 2 Flash</option>
+                  <option value="deepseek-chat">DeepSeek Chat</option>
+                </optgroup>
               </select>
               <select id="pgMode">
                 <option value="agentic">Agentic</option>
@@ -86,6 +122,19 @@
         <label class="pg-check"><input type="checkbox" checked> Related memories</label>
         <label class="pg-check"><input type="checkbox" checked> Source documents</label>
 
+        <label class="pg-field-label">Share namespaces with connected AIs</label>
+        <div class="pg-ns-share" style="max-height:140px;overflow:auto;border:1px solid var(--border);border-radius:0;padding:8px;margin-bottom:12px;background:var(--bg-muted);">
+          {% for ns in namespaces or [] %}
+          <label class="pg-check" style="display:flex;gap:8px;align-items:center;margin:4px 0;">
+            <input type="checkbox" class="pg-ns-check" value="{{ ns.name }}" checked>
+            <span>{{ ns.name }}</span>
+          </label>
+          {% else %}
+          <p class="muted" style="margin:0;font-size:0.85rem;">No namespaces yet</p>
+          {% endfor %}
+        </div>
+        <label class="pg-check" style="margin-bottom:12px;"><input type="checkbox" id="pgShareMemories" checked> Share memories with connected AIs</label>
+
         <div class="pg-side-stat">
           <span>Memories available</span>
           <strong>{{ total_memories }}</strong>
@@ -123,7 +172,12 @@
     </div>
     <div class="form-group" style="margin-bottom:12px;">
       <label>API key</label>
-      <input type="password" id="apiKeyInput" placeholder="sk-…">
+      <input type="password" id="apiKeyInput" placeholder="sk-… or anthropic key">
+    </div>
+    <div class="form-group" style="margin-bottom:12px;">
+      <label>Default model ID</label>
+      <input type="text" id="apiModelInput" placeholder="claude-sonnet-4-20250514 or gpt-4o">
+      <p class="muted" style="margin-top:6px;font-size:0.8rem;">Use Anthropic IDs (sonnet, opus, haiku) or OpenAI model IDs</p>
     </div>
     <div class="modal-actions">
       <button type="button" class="btn-cancel" id="cancelApiKey">Cancel</button>
@@ -131,4 +185,23 @@
     </div>
   </div>
 </div>
+
+<style>
+  /* Square theme aligned with namespaces / memories */
+  .playground-page .panel,
+  .playground-page .pg-main,
+  .playground-page .pg-side,
+  .playground-page input,
+  .playground-page textarea,
+  .playground-page select,
+  .playground-page .btn-primary,
+  .playground-page .btn-secondary,
+  .playground-page .btn-cancel,
+  .modal {
+    border-radius: 0 !important;
+  }
+  .playground-page .panel-header {
+    border-radius: 0;
+  }
+</style>
 {% endblock %}

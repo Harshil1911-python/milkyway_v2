@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% set active = 'memories' %}
+{% block title %}Milkyway | {{ mem.title }}{% endblock %}
+{% block content %}
+<div class="page nsd-page">
+  <header class="nsd-header">
+    <div class="nsd-header-text">
+      <nav class="nsd-crumb">
+        <a href="{{ url_for('memories') }}" data-full-reload>Memories</a>
+        <span>/</span>
+        <span>{{ mem.title }}</span>
+      </nav>
+      <h1>{{ mem.title }}</h1>
+      <p class="nsd-meta">
+        <code class="nsd-id">{{ mem.memory_id or '—' }}</code>
+        <span>{{ mem.namespace or mem.project or '—' }}</span>
+        {% if mem.source_ai %}<span>{{ mem.source_ai }}</span>{% endif %}
+      </p>
+    </div>
+    <div class="nsd-header-actions">
+      <a href="{{ url_for('memories', edit=mem.id) }}" class="btn-secondary" data-full-reload>Edit</a>
+      <a href="{{ url_for('delete_memory', id=mem.id) }}" class="btn-secondary"
+         data-delete-confirm="DELETE MEMORY {{ mem.title }} {{ mem.memory_id or mem.id }} FROM DATABASE"
+         data-full-reload>Delete</a>
+    </div>
+  </header>
+  <section class="nsd-panel">
+    <div class="nsd-panel-head"><h2>Content</h2></div>
+    <div class="nsd-panel-body" style="padding:18px;white-space:pre-wrap;line-height:1.55;color:var(--text);">{{ mem.content or 'No content' }}</div>
+  </section>
+  <section class="nsd-panel" style="margin-top:16px;">
+    <div class="nsd-panel-head"><h2>Details</h2></div>
+    <div class="nsd-panel-body" style="padding:0;">
+      <table class="nsd-table">
+        <tr><th>Memory ID</th><td><code class="nsd-id">{{ mem.memory_id or '—' }}</code></td></tr>
+        <tr><th>Namespace</th><td>{{ mem.namespace or '—' }}</td></tr>
+        <tr><th>Project</th><td>{{ mem.project or '—' }}</td></tr>
+        <tr><th>Source</th><td>{{ mem.source_ai or '—' }}</td></tr>
+        <tr><th>Created</th><td>{{ mem.created_at or '—' }}</td></tr>
+        <tr><th>Updated</th><td>{{ mem.updated_at or '—' }}</td></tr>
+      </table>
+    </div>
+  </section>
+</div>
+<style>
+  .nsd-page { max-width: 960px; margin: 0 auto; padding-bottom: 32px; }
+  .nsd-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 24px; }
+  .nsd-crumb { display: flex; gap: 8px; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 8px; }
+  .nsd-crumb a { color: var(--text-muted); text-decoration: none; }
+  .nsd-header h1 { margin: 0 0 8px; font-size: 1.5rem; font-weight: 650; }
+  .nsd-meta { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; font-size: 0.875rem; color: var(--text-muted); }
+  .nsd-id { font-size: 0.75rem; font-family: ui-monospace, monospace; padding: 3px 8px; background: var(--bg-muted); border: 1px solid var(--border); border-radius: 0; }
+  .nsd-header-actions { display: flex; gap: 10px; }
+  .nsd-header-actions .btn-secondary { border-radius: 0; }
+  .nsd-panel { background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 0; }
+  .nsd-panel-head { padding: 14px 18px; border-bottom: 1px solid var(--border); }
+  .nsd-panel-head h2 { margin: 0; font-size: 0.95rem; font-weight: 600; }
+  .nsd-table { width: 100%; border-collapse: collapse; }
+  .nsd-table th, .nsd-table td { border: 1px solid var(--border); padding: 12px 14px; text-align: left; }
+  .nsd-table th { width: 160px; background: var(--bg-muted); font-size: 0.8rem; color: var(--text-secondary); }
+</style>
+{% endblock %}
