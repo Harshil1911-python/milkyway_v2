@@ -13,15 +13,21 @@
       <h1>{{ mem.title }}</h1>
       <p class="nsd-meta">
         <code class="nsd-id">{{ mem.memory_id or '—' }}</code>
-        <span>{{ mem.namespace or mem.project or '—' }}</span>
+        <span>Namespace: <strong>{{ mem.namespace or mem.project or 'General' }}</strong></span>
         {% if mem.source_ai %}<span>{{ mem.source_ai }}</span>{% endif %}
+        {% if mem.hub_pushed %}<span class="chip" style="background:#dcfce7;color:#16a34a;">On Hub</span>{% endif %}
       </p>
     </div>
     <div class="nsd-header-actions">
-      <a href="{{ url_for('memories', edit=mem.id) }}" class="btn-secondary" data-full-reload>Edit</a>
+      <a href="{{ url_for('memories', edit=mem.id) }}" class="btn-secondary">Edit</a>
+      <form method="POST" action="{{ url_for('push_memory_to_hub', id=mem.id) }}" style="display:inline;margin:0;">
+        <button type="submit" class="btn-primary" style="border-radius:0;"
+          {% if mem.hub_pushed %}title="Already on Hub — push again to re-chunk"{% endif %}>
+          {% if mem.hub_pushed %}On Hub · Re-push{% else %}Push To Hub{% endif %}
+        </button>
+      </form>
       <a href="{{ url_for('delete_memory', id=mem.id) }}" class="btn-secondary"
-         data-delete-confirm="DELETE MEMORY {{ mem.title }} {{ mem.memory_id or mem.id }} FROM DATABASE"
-         data-full-reload>Delete</a>
+         data-delete-confirm="DELETE MEMORY {{ mem.title }} {{ mem.memory_id or mem.id }} FROM DATABASE">Delete</a>
     </div>
   </header>
   <section class="nsd-panel">
@@ -33,7 +39,8 @@
     <div class="nsd-panel-body" style="padding:0;">
       <table class="nsd-table">
         <tr><th>Memory ID</th><td><code class="nsd-id">{{ mem.memory_id or '—' }}</code></td></tr>
-        <tr><th>Namespace</th><td>{{ mem.namespace or '—' }}</td></tr>
+        <tr><th>Namespace</th><td><strong>{{ mem.namespace or mem.project or 'General' }}</strong></td></tr>
+        <tr><th>Hub</th><td>{% if mem.hub_pushed %}Pushed — external AIs can read &amp; use semantic chunks{% else %}Not pushed yet{% endif %}</td></tr>
         <tr><th>Project</th><td>{{ mem.project or '—' }}</td></tr>
         <tr><th>Source</th><td>{{ mem.source_ai or '—' }}</td></tr>
         <tr><th>Created</th><td>{{ mem.created_at or '—' }}</td></tr>

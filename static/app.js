@@ -270,6 +270,13 @@
         if (nextMain && curMain) {
           curMain.innerHTML = nextMain.innerHTML;
           document.title = doc.title || document.title;
+          // Re-run inline scripts from the new page (SPA used to drop them)
+          nextMain.querySelectorAll('script').forEach(function (oldScript) {
+            var s = document.createElement('script');
+            if (oldScript.src) s.src = oldScript.src;
+            else s.textContent = oldScript.textContent;
+            curMain.appendChild(s);
+          });
           // update active nav
           var path = new URL(url, window.location.origin).pathname;
           document.querySelectorAll('.nav-item').forEach(function (a) {
@@ -791,47 +798,161 @@
   }
 
   function initMemoriesPage() {
+    // --- current memories list + wizard (SPA-safe) ---
+    var wiz = document.getElementById('memWizard');
+    var form = document.getElementById('memWizardForm');
+    var titleEl = document.getElementById('mwTitle');
+    var idEl = document.getElementById('mwId');
+    var contentEl = document.getElementById('mwContent');
+    var nsEl = document.getElementById('mwNamespace');
+    var projEl = document.getElementById('mwProject');
+    var titleError = document.getElementById('mwTitleError');
+    var wizTitle = document.getElementById('memWizardTitle');
+    var wizSub = document.getElementById('memWizardSub');
+    var search = document.getElementById('memSearchList');
+    var table = document.getElementById('memTable');
+
+    if (search && table && !search.__wired) {
+      search.__wired = true;
+      search.addEventListener('input', function () {
+        var q = (search.value || '').trim().toLowerCase();
+        table.querySelectorAll('tbody tr[data-search]').forEach(function (row) {
+          var hay = row.getAttribute('data-search') || '';
+          row.style.display = (!q || hay.indexOf(q) !== -1) ? '' : 'none';
+        });
+      });
+    }
+
+    function openAdd() {
+      if (!form || !wiz) return;
+      form.action = '/memories/add';
+      if (wizTitle) wizTitle.textContent = 'Add Memory';
+      if (wizSub) wizSub.textContent = 'Create a new shared memory entry';
+      if (titleEl) titleEl.value = '';
+      if (idEl) {
+        idEl.value = 'milk_' + Math.random().toString(16).slice(2, 10);
+        idEl.readOnly = true;
+      }
+      if (contentEl) contentEl.value = '';
+      if (nsEl && nsEl.options.length) nsEl.selectedIndex = 0;
+      if (projEl) projEl.value = 'General';
+      if (titleError) titleError.hidden = true;
+      wiz.hidden = false;
+      wiz.setAttribute('aria-hidden', 'false');
+      setTimeout(function () { if (titleEl) titleEl.focus(); }, 40);
+    }
+    function openEdit(btn) {
+      if (!form || !wiz || !btn) return;
+      var id = btn.getAttribute('data-id');
+      form.action = '/memories/edit/' + id;
+      if (wizTitle) wizTitle.textContent = 'Edit Memory';
+      if (wizSub) wizSub.textContent = 'Update this memory entry';
+      if (titleEl) titleEl.value = btn.getAttribute('data-title') || '';
+      if (idEl) {
+        idEl.value = btn.getAttribute('data-mid') || '';
+        idEl.readOnly = true;
+      }
+      if (contentEl) contentEl.value = btn.getAttribute('data-content') || '';
+      var ns = btn.getAttribute('data-namespace') || '';
+      if (nsEl) {
+        for (var i = 0; i < nsEl.options.length; i++) {
+          if (nsEl.options[i].value === ns) { nsEl.selectedIndex = i; break; }
+        }
+      }
+      if (projEl) projEl.value = btn.getAttribute('data-project') || 'General';
+      if (titleError) titleError.hidden = true;
+      wiz.hidden = false;
+      wiz.setAttribute('aria-hidden', 'false');
+      setTimeout(function () { if (titleEl) titleEl.focus(); }, 40);
+    }
+    function closeWiz() {
+      if (wiz) {
+        wiz.hidden = true;
+        wiz.setAttribute('aria-hidden', 'true');
+      }
+    }
+
+    var openBtn = document.getElementById('openMemWizard');
+    var openEmpty = document.getElementById('openMemWizardEmpty');
+    if (openBtn) openBtn.onclick = openAdd;
+    if (openEmpty) openEmpty.onclick = openAdd;
+    var cancel = document.getElementById('mwCancel');
+    if (cancel) cancel.onclick = closeWiz;
+    if (wiz && !wiz.__wired) {
+      wiz.__wired = true;
+      wiz.addEventListener('click', function (e) { if (e.target === wiz) closeWiz(); });
+    }
+    document.querySelectorAll('.mem-edit-btn').forEach(function (btn) {
+      btn.onclick = function () { openEdit(btn); };
+    });
+
+    var fetchBtn = document.getElementById('mwFetchBtn');
+    var fetchUrl = document.getElementById('mwFetchUrl');
+    var fetchStatus = document.getElementById('mwFetchStatus');
+    if (fetchBtn && !fetchBtn.__wired) {
+      fetchBtn.__wired = true;
+      fetchBtn.addEventListener('click', function () {
+        var url = (fetchUrl && fetchUrl.value || '').trim();
+        if (!url) {
+          if (fetchStatus) { fetchStatus.hidden = false; fetchStatus.textContent = 'Enter a URL'; }
+          return;
+        }
+        if (fetchStatus) { fetchStatus.hidden = false; fetchStatus.textContent = 'Fetching…'; }
+        fetch('/api/fetch-url', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: url })
+        }).then(function (r) { return r.json(); }).then(function (data) {
+          if (data.error) {
+            if (fetchStatus) fetchStatus.textContent = data.error;
+            return;
+          }
+          if (data.title && titleEl && !titleEl.value) titleEl.value = data.title;
+          if (data.content && contentEl) {
+            contentEl.value = (contentEl.value ? contentEl.value + '\n\n' : '') + data.content;
+          }
+          if (fetchStatus) fetchStatus.textContent = 'Imported';
+        }).catch(function () {
+          if (fetchStatus) fetchStatus.textContent = 'Could not fetch URL';
+        });
+      });
+    }
+
+    if (form && !form.__wired) {
+      form.__wired = true;
+      form.addEventListener('submit', function (e) {
+        if (titleEl && !(titleEl.value || '').trim()) {
+          e.preventDefault();
+          if (titleError) titleError.hidden = false;
+          titleEl.focus();
+        }
+      });
+    }
+
+    // legacy panel support
     var makeBtn = document.getElementById('openMakeMemory');
     var emptyMake = document.getElementById('emptyMakeMemory');
     var cancelBtn = document.getElementById('cancelMakeMemory');
     var panel = document.getElementById('makeMemoryPanel');
-    var graphBtn = document.getElementById('openMemoryGraph');
-    var graphModal = document.getElementById('memoryGraphModal');
-    var closeGraph = document.getElementById('closeMemoryGraph');
-    var viewAll = document.getElementById('viewAllMemories');
+    if (makeBtn && panel) {
+      makeBtn.onclick = function () {
+        panel.hidden = false;
+        var input = panel.querySelector('input[name="title"]');
+        if (input) setTimeout(function () { input.focus(); }, 50);
+      };
+    }
+    if (emptyMake && panel) emptyMake.onclick = makeBtn && makeBtn.onclick;
+    if (cancelBtn && panel) cancelBtn.onclick = function () { panel.hidden = true; };
 
-    function openMake() {
-      if (!panel) return;
-      panel.hidden = false;
-      panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      var input = panel.querySelector('input[name="title"]');
-      if (input) setTimeout(function () { input.focus(); }, 50);
-    }
-    function closeMake() {
-      if (panel) panel.hidden = true;
-    }
-    if (makeBtn) makeBtn.onclick = openMake;
-    if (emptyMake) emptyMake.onclick = openMake;
-    if (cancelBtn) cancelBtn.onclick = closeMake;
-    if (viewAll) {
-      viewAll.addEventListener('click', function (e) {
-        var target = document.getElementById('all-memories');
-        if (target) {
-          e.preventDefault();
-          target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
-      });
-    }
-    if (graphBtn && graphModal) {
-      graphBtn.onclick = function () { graphModal.classList.add('open'); };
-    }
-    if (closeGraph && graphModal) {
-      closeGraph.onclick = function () { graphModal.classList.remove('open'); };
-    }
-    if (graphModal) {
-      graphModal.addEventListener('click', function (e) {
-        if (e.target === graphModal) graphModal.classList.remove('open');
-      });
+    // Hub ask box
+    var qsAsk = document.getElementById('qsAsk');
+    var qsInput = document.getElementById('qsInput');
+    var qsOut = document.getElementById('qsOut');
+    if (qsAsk && qsInput && qsOut) {
+      qsAsk.onclick = function () {
+        var q = (qsInput.value || '').trim();
+        qsOut.textContent = q ? ('Queued: ' + q) : 'Enter a question first';
+      };
     }
   }
 

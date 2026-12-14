@@ -6,9 +6,10 @@
   <header class="page-header">
     <div class="page-header-text">
       <h1>Hub</h1>
-      <p class="subtitle">New memories line up here · ask against your namespaces and context</p>
+      <p class="subtitle">Memories pushed here are available to connected external AIs via MCP (with semantic chunks)</p>
     </div>
     <div class="page-header-actions">
+      <a href="/memories" class="btn-secondary">All memories</a>
       <a href="/memories?view=add" class="btn-primary">New memory</a>
     </div>
   </header>
@@ -16,28 +17,32 @@
   <section class="panel" style="margin-bottom:20px;">
     <div class="panel-header">
       <h3>Memory lineup</h3>
-      <a href="/memories" class="link-quiet">View all</a>
+      <span class="count-pill">{{ recent_memories|length }}</span>
     </div>
     <div class="panel-body list-clean">
       {% for mem in recent_memories %}
-      <a class="list-row" href="/memories?edit={{ mem.id }}">
+      <a class="list-row" href="/memories/{{ mem.id }}">
         <div class="list-row-main">
           <span class="list-title">{{ mem.title }}</span>
-          <span class="list-sub">{% if mem.content %}{{ mem.content[:120] }}{% if mem.content|length > 120 %}…{% endif %}{% else %}No content{% endif %}</span>
+          <span class="list-sub">
+            {% if mem.namespace or mem.project %}<strong>{{ mem.namespace or mem.project }}</strong> · {% endif %}
+            {% if mem.content %}{{ mem.content[:100] }}{% if mem.content|length > 100 %}…{% endif %}{% else %}No content{% endif %}
+          </span>
         </div>
         <span class="chip">{{ mem.source_ai or 'Manual' }}</span>
       </a>
       {% else %}
       <div class="empty-inline">
-        <p>No memories yet. New ones from you or connected AIs will line up here.</p>
-        <a href="/memories?view=add" class="btn-secondary">Add memory</a>
+        <p>No memories on the Hub yet.</p>
+        <p style="color:var(--text-muted);font-size:0.9rem;">Open a memory and click <strong>Push To Hub</strong> to line it up here for external AIs.</p>
+        <a href="/memories" class="btn-secondary">Go to memories</a>
       </div>
       {% endfor %}
     </div>
   </section>
 
   <section class="panel" style="border-radius:0;padding:24px;">
-    <p style="color:var(--text-muted);margin:0 0 16px;">Ask questions against your namespaces and memories.</p>
+    <p style="color:var(--text-muted);margin:0 0 16px;">Ask questions against your namespaces and Hub memories.</p>
     <textarea id="qsInput" rows="4" placeholder="Type your question" style="width:100%;border-radius:0;border:1px solid var(--border);background:var(--bg-muted);color:var(--text);padding:12px;font-size:0.95rem;"></textarea>
     <div style="margin-top:12px;display:flex;justify-content:flex-end;">
       <button type="button" class="btn-primary" style="border-radius:0;" id="qsAsk">Ask</button>
@@ -45,10 +50,4 @@
     <div id="qsOut" style="margin-top:18px;color:var(--text-secondary);font-size:0.9rem;"></div>
   </section>
 </div>
-<script>
-document.getElementById('qsAsk').addEventListener('click', function(){
-  var q = document.getElementById('qsInput').value.trim();
-  document.getElementById('qsOut').textContent = q ? ('Queued: ' + q) : 'Enter a question first';
-});
-</script>
 {% endblock %}

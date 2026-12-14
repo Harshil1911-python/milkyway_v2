@@ -46,11 +46,11 @@
         {% for m in memories %}
         <tr data-search="{{ (m.title or '')|lower }} {{ (m.memory_id or '')|lower }} {{ (m.namespace or '')|lower }} {{ (m.content or '')|lower }}">
           <td>
-            <a class="mem-row-title" href="{{ url_for('memory_detail', id=m.id) }}" data-full-reload>{{ m.title or 'Untitled' }}</a>
+            <a class="mem-row-title" href="{{ url_for('memory_detail', id=m.id) }}">{{ m.title or 'Untitled' }}</a>
             {% if m.content %}<div class="mem-row-sub">{{ m.content[:90] }}{% if m.content|length > 90 %}…{% endif %}</div>{% endif %}
           </td>
           <td><code class="mem-id-pill">{{ m.memory_id or '—' }}</code></td>
-          <td class="td-muted">{{ m.namespace or m.project or '—' }}</td>
+          <td class="td-muted"><strong>{{ m.namespace or m.project or 'General' }}</strong></td>
           <td class="td-muted">{{ (m.updated_at or m.created_at)|time_ago }}</td>
           <td class="td-actions">
             <button type="button" class="btn-icon mem-edit-btn" title="Edit"

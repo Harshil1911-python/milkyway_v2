@@ -47,11 +47,12 @@ _server_kwargs = {
     "instructions": (
         "You are connected to Milkyway shared memory (the Hub). "
         "IMPORTANT: Whenever the user tells you a fact, preference, decision, name, project detail, "
-        "or anything they may want remembered later, call save_memory. "
+        "or anything they may want remembered later, call save_memory (optionally with a namespace). "
         "Content is automatically split into semantic chunks for better recall. "
-        "Before answering questions about past context, call search_memories or list_memories. "
+        "Use list_namespaces and list_memories_in_namespace to read organized context by namespace. "
+        "Before answering questions about past context, call search_memories, list_memories, or list_namespaces. "
         "Always set source_ai to your own name (e.g. Claude). "
-        "Memories line up in the Milkyway Hub (web dashboard) and are visible to every other AI connected to this server."
+        "Memories pushed to the Hub are visible to every other AI connected to this server."
     ),
 }
 mcp = None
@@ -106,22 +107,27 @@ def _semantic_chunks(text: str, max_chars: int = 400) -> list:
 
 
 @mcp.tool()
-def save_memory(title: str, content: str, source_ai: str = "Claude", project: str = "General") -> dict:
-    """Save a memory into Milkyway so it appears in the Hub and other AIs can read it.
-    When an AI is connected, content is automatically split into semantic chunks for better recall.
-    """
+def save_memory(
+    title: str,
+    content: str,
+    source_ai: str = "Claude",
+    project: str = "General",
+    namespace: str = "General",
+) -> dict:
+    """Save a memory into Milkyway (optionally under a namespace). Content is auto-split into semantic chunks."""
     user = get_user()
     init_app_tables()
     title = (title or "").strip() or "Untitled"
     content = (content or "").strip()
     source_ai = (source_ai or "Claude").strip()
     project = (project or "General").strip()
+    namespace = (namespace or project or "General").strip()
     chunks = _semantic_chunks(content)
     conn = connect()
     try:
         cur = conn.execute(
-            "INSERT INTO memories (title, content, source_ai, project) VALUES (?,?,?,?)",
-            (title, content, source_ai, project),
+            "INSERT INTO memories (title, content, source_ai, project, namespace, hub_pushed) VALUES (?,?,?,?,?,1)",
+            (title, content, source_ai, project, namespace),
         )
         mem_id = cur.lastrowid
         for i, chunk in enumerate(chunks):
@@ -133,63 +139,84 @@ def save_memory(title: str, content: str, source_ai: str = "Claude", project: st
         total = conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0]
     finally:
         conn.close()
-    _log("Memory", f"MCP save by {user.get('email')}: {title} (from {source_ai}, {len(chunks)} chunks)")
+    _log("Memory", f"MCP save by {user.get('email')}: {title} [{namespace}] ({len(chunks)} chunks)")
     return {
         "ok": True,
         "id": mem_id,
         "title": title,
         "source_ai": source_ai,
         "project": project,
+        "namespace": namespace,
         "total_memories": total,
         "chunks_created": len(chunks),
         "message": (
-            f"Saved '{title}' to Milkyway Hub with {len(chunks)} semantic chunk(s). "
-            "Visible in the Hub and to other connected AIs."
+            f"Saved '{title}' in namespace '{namespace}' to Hub with {len(chunks)} semantic chunk(s)."
         ),
     }
 
 
 @mcp.tool()
-def search_memories(query: str, limit: int = 10) -> dict:
-    """Search shared Milkyway memories by keyword (includes semantic chunks)."""
+def search_memories(query: str, limit: int = 10, namespace: Optional[str] = None) -> dict:
+    """Search shared Milkyway memories by keyword (includes semantic chunks and namespaces)."""
     get_user()
     init_app_tables()
     like = f"%{(query or '').strip()}%"
     limit = max(1, min(int(limit or 10), 50))
+    ns = (namespace or "").strip() or None
     conn = connect()
     try:
-        rows = conn.execute(
-            """SELECT DISTINCT m.id, m.title, m.content, m.source_ai, m.project, m.created_at
-               FROM memories m
-               LEFT JOIN memory_chunks c ON c.memory_id = m.id
-               WHERE m.title LIKE ? OR m.content LIKE ? OR m.source_ai LIKE ? OR m.project LIKE ?
-                  OR c.content LIKE ?
-               ORDER BY m.created_at DESC LIMIT ?""",
-            (like, like, like, like, like, limit),
-        ).fetchall()
-        items = [dict(r) for r in rows]
-    finally:
-        conn.close()
-    return {"ok": True, "query": query, "count": len(items), "memories": items}
-
-
-@mcp.tool()
-def list_memories(limit: int = 20, project: Optional[str] = None) -> dict:
-    """List recent memories from Milkyway."""
-    get_user()
-    init_app_tables()
-    limit = max(1, min(int(limit or 20), 50))
-    conn = connect()
-    try:
-        if project:
+        if ns:
             rows = conn.execute(
-                """SELECT id, title, content, source_ai, project, created_at FROM memories
-                   WHERE project = ? ORDER BY created_at DESC LIMIT ?""",
-                (project, limit),
+                """SELECT DISTINCT m.id, m.title, m.content, m.source_ai, m.project, m.namespace, m.created_at
+                   FROM memories m
+                   LEFT JOIN memory_chunks c ON c.memory_id = m.id
+                   WHERE (m.namespace = ? OR m.project = ?)
+                     AND (m.title LIKE ? OR m.content LIKE ? OR m.source_ai LIKE ?
+                          OR m.project LIKE ? OR m.namespace LIKE ? OR c.content LIKE ?)
+                   ORDER BY m.created_at DESC LIMIT ?""",
+                (ns, ns, like, like, like, like, like, like, limit),
             ).fetchall()
         else:
             rows = conn.execute(
-                """SELECT id, title, content, source_ai, project, created_at FROM memories
+                """SELECT DISTINCT m.id, m.title, m.content, m.source_ai, m.project, m.namespace, m.created_at
+                   FROM memories m
+                   LEFT JOIN memory_chunks c ON c.memory_id = m.id
+                   WHERE m.title LIKE ? OR m.content LIKE ? OR m.source_ai LIKE ? OR m.project LIKE ?
+                      OR m.namespace LIKE ? OR c.content LIKE ?
+                   ORDER BY m.created_at DESC LIMIT ?""",
+                (like, like, like, like, like, like, limit),
+            ).fetchall()
+        items = [dict(r) for r in rows]
+    finally:
+        conn.close()
+    return {"ok": True, "query": query, "namespace": ns, "count": len(items), "memories": items}
+
+
+@mcp.tool()
+def list_memories(limit: int = 20, project: Optional[str] = None, namespace: Optional[str] = None) -> dict:
+    """List recent memories from Milkyway (filter by project or namespace)."""
+    get_user()
+    init_app_tables()
+    limit = max(1, min(int(limit or 20), 50))
+    ns = (namespace or "").strip() or None
+    proj = (project or "").strip() or None
+    conn = connect()
+    try:
+        if ns:
+            rows = conn.execute(
+                """SELECT id, title, content, source_ai, project, namespace, created_at FROM memories
+                   WHERE namespace = ? OR project = ? ORDER BY created_at DESC LIMIT ?""",
+                (ns, ns, limit),
+            ).fetchall()
+        elif proj:
+            rows = conn.execute(
+                """SELECT id, title, content, source_ai, project, namespace, created_at FROM memories
+                   WHERE project = ? ORDER BY created_at DESC LIMIT ?""",
+                (proj, limit),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """SELECT id, title, content, source_ai, project, namespace, created_at FROM memories
                    ORDER BY created_at DESC LIMIT ?""",
                 (limit,),
             ).fetchall()
@@ -200,21 +227,77 @@ def list_memories(limit: int = 20, project: Optional[str] = None) -> dict:
 
 
 @mcp.tool()
+def list_namespaces() -> dict:
+    """List all namespaces so the AI can organize and recall memories by namespace."""
+    get_user()
+    init_app_tables()
+    conn = connect()
+    try:
+        rows = conn.execute(
+            """SELECT n.id, n.name, n.kind, n.description, n.namespace_id,
+                      (SELECT COUNT(*) FROM memories m
+                       WHERE m.namespace = n.name OR m.project = n.name) AS memory_count
+               FROM namespaces n
+               ORDER BY n.name"""
+        ).fetchall()
+        items = [dict(r) for r in rows]
+    finally:
+        conn.close()
+    return {"ok": True, "count": len(items), "namespaces": items}
+
+
+@mcp.tool()
+def list_memories_in_namespace(namespace: str, limit: int = 30) -> dict:
+    """List memories that belong to a specific namespace (for answering with namespace context)."""
+    get_user()
+    init_app_tables()
+    ns = (namespace or "").strip()
+    if not ns:
+        return {"ok": False, "error": "namespace is required"}
+    limit = max(1, min(int(limit or 30), 100))
+    conn = connect()
+    try:
+        rows = conn.execute(
+            """SELECT id, title, content, source_ai, project, namespace, created_at FROM memories
+               WHERE namespace = ? OR project = ?
+               ORDER BY created_at DESC LIMIT ?""",
+            (ns, ns, limit),
+        ).fetchall()
+        items = [dict(r) for r in rows]
+    finally:
+        conn.close()
+    return {"ok": True, "namespace": ns, "count": len(items), "memories": items}
+
+
+@mcp.tool()
 def get_memory(memory_id: int) -> dict:
-    """Get one memory by ID."""
+    """Get one memory by ID (includes namespace and chunks summary)."""
     get_user()
     init_app_tables()
     conn = connect()
     try:
         row = conn.execute(
-            "SELECT id, title, content, source_ai, project, created_at FROM memories WHERE id = ?",
+            """SELECT id, title, content, source_ai, project, namespace, hub_pushed, created_at, updated_at
+               FROM memories WHERE id = ?""",
             (int(memory_id),),
         ).fetchone()
+        chunks = []
+        if row:
+            chunks = [
+                dict(c)
+                for c in conn.execute(
+                    "SELECT chunk_index, content FROM memory_chunks WHERE memory_id = ? ORDER BY chunk_index",
+                    (int(memory_id),),
+                ).fetchall()
+            ]
     finally:
         conn.close()
     if not row:
         return {"ok": False, "error": f"Memory {memory_id} not found"}
-    return {"ok": True, "memory": dict(row)}
+    mem = dict(row)
+    mem["chunks"] = chunks
+    mem["chunk_count"] = len(chunks)
+    return {"ok": True, "memory": mem}
 
 
 @mcp.tool()

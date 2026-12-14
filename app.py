@@ -88,6 +88,9 @@ def _ensure_user_columns_conn(db):
         if 'memory_id' not in mem_cols:
             db.execute('ALTER TABLE memories ADD COLUMN memory_id TEXT')
             changed = True
+        if 'hub_pushed' not in mem_cols:
+            db.execute('ALTER TABLE memories ADD COLUMN hub_pushed INTEGER DEFAULT 0')
+            changed = True
         ns_cols = {r[1] for r in db.execute('PRAGMA table_info(namespaces)').fetchall()}
         if 'user_id' not in ns_cols:
             db.execute('ALTER TABLE namespaces ADD COLUMN user_id INTEGER')
@@ -202,6 +205,7 @@ def init_db():
                 project TEXT,
                 namespace TEXT,
                 user_id INTEGER,
+                hub_pushed INTEGER DEFAULT 0,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
@@ -692,6 +696,94 @@ def delete_memory(id):
         flash('Memory deleted', 'success')
     return redirect(url_for('memories', view='all'))
 
+
+@app.route('/memories/<int:id>/push-to-hub', methods=['POST', 'GET'])
+@login_required
+def push_memory_to_hub(id):
+    """Mark memory as pushed to Hub and auto-create semantic chunks for external AIs."""
+    ensure_user_columns()
+    db = get_db()
+    user = get_current_user()
+    uid = user['id'] if user else None
+    if uid is not None:
+        mem = db.execute(
+            'SELECT * FROM memories WHERE id = ? AND (user_id = ? OR user_id IS NULL)',
+            (id, uid),
+        ).fetchone()
+    else:
+        mem = db.execute('SELECT * FROM memories WHERE id = ?', (id,)).fetchone()
+    if not mem:
+        flash('Memory not found', 'error')
+        return redirect(url_for('memories'))
+    content = (mem['content'] or '') if mem else ''
+    # semantic chunks (same logic as MCP)
+    text = (content or '').strip()
+    parts = [p.strip() for p in text.replace('\r\n', '\n').split('\n\n') if p.strip()] if text else []
+    if text and len(parts) <= 1:
+        import re
+        parts = [s.strip() for s in re.split(r'(?<=[.!?])\s+', text) if s.strip()]
+    chunks = []
+    buf = ''
+    max_chars = 400
+    for part in parts:
+        if not buf:
+            buf = part
+        elif len(buf) + 1 + len(part) <= max_chars:
+            buf = buf + ' ' + part
+        else:
+            chunks.append(buf)
+            buf = part
+        while len(buf) > max_chars * 2:
+            chunks.append(buf[:max_chars])
+            buf = buf[max_chars:].lstrip()
+    if buf:
+        chunks.append(buf)
+    if not chunks and text:
+        chunks = [text]
+    try:
+        db.execute(
+            'UPDATE memories SET hub_pushed = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+            (id,),
+        )
+        db.execute('DELETE FROM memory_chunks WHERE memory_id = ?', (id,))
+        for i, chunk in enumerate(chunks):
+            db.execute(
+                'INSERT INTO memory_chunks (memory_id, chunk_index, content) VALUES (?,?,?)',
+                (id, i, chunk),
+            )
+        db.commit()
+    except Exception as e:
+        # ensure memory_chunks table exists
+        try:
+            db.execute(
+                '''CREATE TABLE IF NOT EXISTS memory_chunks (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    memory_id INTEGER NOT NULL,
+                    chunk_index INTEGER NOT NULL,
+                    content TEXT NOT NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )'''
+            )
+            db.execute(
+                'UPDATE memories SET hub_pushed = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+                (id,),
+            )
+            for i, chunk in enumerate(chunks):
+                db.execute(
+                    'INSERT INTO memory_chunks (memory_id, chunk_index, content) VALUES (?,?,?)',
+                    (id, i, chunk),
+                )
+            db.commit()
+        except Exception as e2:
+            flash(f'Could not push to Hub: {e2}', 'error')
+            return redirect(url_for('memory_detail', id=id))
+    try:
+        log_activity('Hub', f'Pushed memory to Hub: {mem["title"]} ({len(chunks)} chunks)')
+    except Exception:
+        pass
+    flash(f'Pushed to Hub with {len(chunks)} semantic chunk(s). External AIs can read it via MCP.', 'success')
+    return redirect(url_for('hub'))
+
 # ---------- PROJECTS ----------
 @app.route('/projects')
 def projects():
@@ -907,10 +999,38 @@ def delete_mcp(id):
 @login_required
 def hub():
     db = get_db()
-    recent = db.execute(
-        'SELECT * FROM memories ORDER BY created_at DESC LIMIT 20'
-    ).fetchall()
-    return render_template('hub.html', recent_memories=recent)
+    ensure_user_columns(db)
+    user = get_current_user()
+    uid = user['id'] if user else None
+    try:
+        # Prefer memories explicitly pushed to Hub; fall back to recent
+        if uid is not None:
+            hub_mems = db.execute(
+                '''SELECT * FROM memories
+                   WHERE hub_pushed = 1 AND (user_id = ? OR user_id IS NULL)
+                   ORDER BY updated_at DESC, created_at DESC LIMIT 50''',
+                (uid,),
+            ).fetchall()
+            if not hub_mems:
+                hub_mems = db.execute(
+                    '''SELECT * FROM memories WHERE user_id = ? OR user_id IS NULL
+                       ORDER BY created_at DESC LIMIT 20''',
+                    (uid,),
+                ).fetchall()
+        else:
+            hub_mems = db.execute(
+                '''SELECT * FROM memories WHERE hub_pushed = 1
+                   ORDER BY updated_at DESC, created_at DESC LIMIT 50'''
+            ).fetchall()
+            if not hub_mems:
+                hub_mems = db.execute(
+                    'SELECT * FROM memories ORDER BY created_at DESC LIMIT 20'
+                ).fetchall()
+    except Exception:
+        hub_mems = db.execute(
+            'SELECT * FROM memories ORDER BY created_at DESC LIMIT 20'
+        ).fetchall()
+    return render_template('hub.html', recent_memories=hub_mems)
 
 
 @app.route('/playground')

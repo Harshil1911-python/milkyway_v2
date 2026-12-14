@@ -44,6 +44,7 @@ def init_app_tables(conn: sqlite3.Connection | None = None):
                 project TEXT,
                 namespace TEXT,
                 user_id INTEGER,
+                hub_pushed INTEGER DEFAULT 0,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
@@ -153,6 +154,11 @@ def init_app_tables(conn: sqlite3.Connection | None = None):
         if "updated_at" not in cols:
             try:
                 conn.execute("ALTER TABLE memories ADD COLUMN updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP")
+            except Exception:
+                pass
+        if "hub_pushed" not in cols:
+            try:
+                conn.execute("ALTER TABLE memories ADD COLUMN hub_pushed INTEGER DEFAULT 0")
             except Exception:
                 pass
         # Backfill memory_id for existing rows
