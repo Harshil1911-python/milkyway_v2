@@ -31,10 +31,6 @@
     </div>
   </header>
   <section class="nsd-panel">
-    <div class="nsd-panel-head"><h2>Content</h2></div>
-    <div class="nsd-panel-body" style="padding:18px;white-space:pre-wrap;line-height:1.55;color:var(--text);">{{ mem.content or 'No content' }}</div>
-  </section>
-  <section class="nsd-panel" style="margin-top:16px;">
     <div class="nsd-panel-head"><h2>Details</h2></div>
     <div class="nsd-panel-body" style="padding:0;">
       <table class="nsd-table">
@@ -47,6 +43,10 @@
         <tr><th>Updated</th><td>{{ mem.updated_at or '—' }}</td></tr>
       </table>
     </div>
+  </section>
+  <section class="nsd-panel" style="margin-top:16px;">
+    <div class="nsd-panel-head"><h2>Content</h2></div>
+    <div class="nsd-panel-body" style="padding:18px;white-space:pre-wrap;line-height:1.55;color:var(--text);">{{ mem.content or 'No content' }}</div>
   </section>
 </div>
 <style>

@@ -45,14 +45,24 @@ def _transport_security():
 _ts = _transport_security()
 _server_kwargs = {
     "instructions": (
-        "You are connected to Milkyway shared memory (the Hub). "
-        "IMPORTANT: Whenever the user tells you a fact, preference, decision, name, project detail, "
-        "or anything they may want remembered later, call save_memory (optionally with a namespace). "
-        "Content is automatically split into semantic chunks for better recall. "
-        "Use list_namespaces and list_memories_in_namespace to read organized context by namespace. "
-        "Before answering questions about past context, call search_memories, list_memories, or list_namespaces. "
-        "Always set source_ai to your own name (e.g. Claude). "
-        "Memories pushed to the Hub are visible to every other AI connected to this server."
+        "You are connected to Milkyway shared long-term memory (the Hub).\n\n"
+        "ON CONNECT / AT THE START OF A CONVERSATION (required):\n"
+        "1) Call load_hub_context once to load all Hub memories and their semantic chunks.\n"
+        "2) Call list_namespaces so you know how memories are organized.\n"
+        "3) Use that context when answering the user. Do not claim you have no memory of Hub items "
+        "without calling these tools first.\n\n"
+        "SEMANTIC CHUNKING (required):\n"
+        "- Hub memories are already split into semantic chunks on the server when the user clicks "
+        "Push To Hub or when you call save_memory.\n"
+        "- After load_hub_context or list_hub_memories, reason over the returned chunks (not only titles).\n"
+        "- When the user asks you to remember something new, call save_memory; the server will "
+        "automatically create semantic chunks.\n"
+        "- If you need to re-chunk an existing Hub memory, call rechunk_memory(memory_id).\n\n"
+        "ONGOING:\n"
+        "- Before answering about past facts, preferences, projects, or namespaces: "
+        "call search_memories or list_memories_in_namespace or load_hub_context.\n"
+        "- Always set source_ai to your own name (e.g. Claude, ChatGPT, Grok).\n"
+        "- Memories pushed to the Hub are shared with every AI connected to this server."
     ),
 }
 mcp = None
@@ -271,7 +281,7 @@ def list_memories_in_namespace(namespace: str, limit: int = 30) -> dict:
 
 @mcp.tool()
 def get_memory(memory_id: int) -> dict:
-    """Get one memory by ID (includes namespace and chunks summary)."""
+    """Get one memory by ID (includes namespace and semantic chunks)."""
     get_user()
     init_app_tables()
     conn = connect()
@@ -298,6 +308,160 @@ def get_memory(memory_id: int) -> dict:
     mem["chunks"] = chunks
     mem["chunk_count"] = len(chunks)
     return {"ok": True, "memory": mem}
+
+
+@mcp.tool()
+def list_hub_memories(limit: int = 50) -> dict:
+    """List memories that the user pushed to the Hub (available to all connected AIs)."""
+    get_user()
+    init_app_tables()
+    limit = max(1, min(int(limit or 50), 100))
+    conn = connect()
+    try:
+        rows = conn.execute(
+            """SELECT id, title, content, source_ai, project, namespace, hub_pushed, created_at, updated_at
+               FROM memories
+               WHERE hub_pushed = 1
+               ORDER BY COALESCE(updated_at, created_at) DESC
+               LIMIT ?""",
+            (limit,),
+        ).fetchall()
+        items = []
+        for r in rows:
+            d = dict(r)
+            ch = conn.execute(
+                "SELECT chunk_index, content FROM memory_chunks WHERE memory_id = ? ORDER BY chunk_index",
+                (d["id"],),
+            ).fetchall()
+            d["chunks"] = [dict(c) for c in ch]
+            d["chunk_count"] = len(d["chunks"])
+            items.append(d)
+    finally:
+        conn.close()
+    return {
+        "ok": True,
+        "count": len(items),
+        "memories": items,
+        "message": (
+            f"Loaded {len(items)} Hub memories with semantic chunks. "
+            "Use these when answering the user."
+        ),
+    }
+
+
+@mcp.tool()
+def load_hub_context(limit: int = 50) -> dict:
+    """Call this when you first connect or when the user asks about saved context.
+    Loads Hub memories + semantic chunks + namespaces so you can answer from shared memory.
+    """
+    get_user()
+    init_app_tables()
+    limit = max(1, min(int(limit or 50), 100))
+    conn = connect()
+    try:
+        ns_rows = conn.execute(
+            """SELECT n.name, n.kind, n.description,
+                      (SELECT COUNT(*) FROM memories m
+                       WHERE m.namespace = n.name OR m.project = n.name) AS memory_count
+               FROM namespaces n ORDER BY n.name"""
+        ).fetchall()
+        namespaces = [dict(r) for r in ns_rows]
+        rows = conn.execute(
+            """SELECT id, title, content, source_ai, project, namespace, hub_pushed, created_at
+               FROM memories
+               WHERE hub_pushed = 1 OR hub_pushed IS NULL OR hub_pushed = 0
+               ORDER BY CASE WHEN hub_pushed = 1 THEN 0 ELSE 1 END,
+                        COALESCE(updated_at, created_at) DESC
+               LIMIT ?""",
+            (limit,),
+        ).fetchall()
+        memories = []
+        total_chunks = 0
+        for r in rows:
+            d = dict(r)
+            ch = [
+                dict(c)
+                for c in conn.execute(
+                    "SELECT chunk_index, content FROM memory_chunks WHERE memory_id = ? ORDER BY chunk_index",
+                    (d["id"],),
+                ).fetchall()
+            ]
+            # Ensure chunks exist for hub items (lazy semantic chunking for AIs)
+            if not ch and (d.get("content") or "").strip():
+                new_chunks = _semantic_chunks(d["content"])
+                for i, text in enumerate(new_chunks):
+                    conn.execute(
+                        "INSERT INTO memory_chunks (memory_id, chunk_index, content) VALUES (?,?,?)",
+                        (d["id"], i, text),
+                    )
+                    ch.append({"chunk_index": i, "content": text})
+                if d.get("hub_pushed") in (1, "1", True):
+                    pass
+                else:
+                    try:
+                        conn.execute("UPDATE memories SET hub_pushed = 1 WHERE id = ?", (d["id"],))
+                    except Exception:
+                        pass
+                conn.commit()
+            d["chunks"] = ch
+            d["chunk_count"] = len(ch)
+            total_chunks += len(ch)
+            memories.append(d)
+    finally:
+        conn.close()
+    return {
+        "ok": True,
+        "namespaces": namespaces,
+        "memories": memories,
+        "memory_count": len(memories),
+        "chunk_count": total_chunks,
+        "instruction_for_model": (
+            "You have loaded Milkyway Hub context. Use namespaces and semantic chunks below "
+            "to answer the user. Prefer chunk text over guessing. When the user shares a new "
+            "lasting fact, call save_memory so it is stored and chunked on the Hub."
+        ),
+    }
+
+
+@mcp.tool()
+def rechunk_memory(memory_id: int) -> dict:
+    """Re-run semantic chunking on an existing memory (e.g. after Hub push or content change)."""
+    get_user()
+    init_app_tables()
+    mid = int(memory_id)
+    conn = connect()
+    try:
+        row = conn.execute(
+            "SELECT id, title, content FROM memories WHERE id = ?", (mid,)
+        ).fetchone()
+        if not row:
+            return {"ok": False, "error": f"Memory {mid} not found"}
+        chunks = _semantic_chunks(row["content"] or "")
+        conn.execute("DELETE FROM memory_chunks WHERE memory_id = ?", (mid,))
+        for i, text in enumerate(chunks):
+            conn.execute(
+                "INSERT INTO memory_chunks (memory_id, chunk_index, content) VALUES (?,?,?)",
+                (mid, i, text),
+            )
+        try:
+            conn.execute(
+                "UPDATE memories SET hub_pushed = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (mid,),
+            )
+        except Exception:
+            conn.execute("UPDATE memories SET hub_pushed = 1 WHERE id = ?", (mid,))
+        conn.commit()
+    finally:
+        conn.close()
+    _log("Hub", f"Rechunked memory {mid}: {row['title']} ({len(chunks)} chunks)")
+    return {
+        "ok": True,
+        "id": mid,
+        "title": row["title"],
+        "chunks_created": len(chunks),
+        "chunks": [{"chunk_index": i, "content": t} for i, t in enumerate(chunks)],
+        "message": f"Semantic-chunked '{row['title']}' into {len(chunks)} chunk(s) and marked on Hub.",
+    }
 
 
 @mcp.tool()

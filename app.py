@@ -54,7 +54,15 @@ app.secret_key = os.environ.get('SECRET_KEY', 'milkyway-secret-key-change-in-pro
 app.config['DATABASE'] = __import__('core.db', fromlist=['get_db_path']).get_db_path()
 app.config['SESSION_COOKIE_HTTPONLY'] = True
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
-if os.environ.get('SESSION_COOKIE_SECURE') == '1':
+# Keep login across restarts (cookie is client-side; SECRET_KEY must stay the same)
+from datetime import timedelta
+app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(days=90)
+app.config['SESSION_REFRESH_EACH_REQUEST'] = True
+# Only enable Secure cookies on HTTPS (never force on local http://)
+if os.environ.get('SESSION_COOKIE_SECURE') == '1' and (
+    os.environ.get('RENDER') or os.environ.get('RENDER_EXTERNAL_URL') or
+    (os.environ.get('PUBLIC_BASE_URL') or '').startswith('https')
+):
     app.config['SESSION_COOKIE_SECURE'] = True
 app.jinja_env.filters['time_ago'] = time_ago
 
@@ -138,7 +146,10 @@ def log_activity(action, details):
 
 
 def get_current_user():
-    """Return current logged-in user dict or None."""
+    """Return current logged-in user dict or None.
+    If session has a user_id that no longer exists in the DB (stale after restart/new DB),
+    clear the session so the UI does not show a half-logged-in state with missing Sign out / empty memories.
+    """
     uid = session.get('user_id')
     if not uid:
         return None
@@ -148,7 +159,11 @@ def get_current_user():
             'SELECT id, email, full_name, role, is_active FROM users WHERE id = ? AND is_active = 1',
             (uid,),
         ).fetchone()
-        return dict(row) if row else None
+        if row:
+            return dict(row)
+        # Stale session cookie pointing at a deleted/recreated user
+        session.clear()
+        return None
     except Exception:
         return None
 
@@ -156,8 +171,8 @@ def get_current_user():
 def login_required(f):
     @wraps(f)
     def decorated(*args, **kwargs):
-        if not session.get('user_id'):
-            # Allow API with optional future token; for now redirect pages
+        user = get_current_user()
+        if not user:
             if request.path.startswith('/api/'):
                 return jsonify({'ok': False, 'error': 'authentication required'}), 401
             flash('Please sign in to continue.', 'error')
@@ -173,7 +188,9 @@ def inject_user():
 
 @app.before_request
 def require_login_for_app():
-    """Protect dashboard pages; leave auth, static, OAuth, MCP, privacy public."""
+    """Protect dashboard pages; leave auth, static, OAuth, MCP, privacy public.
+    Also invalidate stale sessions (user_id in cookie but no matching DB user).
+    """
     public_prefixes = (
         '/login', '/signup', '/logout', '/static',
         '/oauth', '/.well-known', '/mcp', '/privacy', '/api/',
@@ -181,9 +198,15 @@ def require_login_for_app():
     path = request.path or '/'
     if any(path.startswith(p) for p in public_prefixes):
         return None
+    # Validate session against DB (clears stale cookies that caused missing Sign out + empty memories)
     if session.get('user_id'):
+        if get_current_user():
+            return None
+        # get_current_user already cleared the session
+        if not path.startswith('/api'):
+            flash('Your session expired. Please sign in again.', 'error')
+            return redirect(url_for('login', next=path))
         return None
-    # Redirect unauthenticated users away from app pages
     if request.endpoint and request.endpoint not in ('login', 'signup', 'static'):
         if not path.startswith('/api'):
             return redirect(url_for('login', next=path))
@@ -494,28 +517,18 @@ def memories():
             namespaces = []
         try:
             ensure_user_columns(db)
+            # Claim any unowned memories for this user so restarts don't hide them
             db.execute(
-                "UPDATE memories SET user_id = ? WHERE user_id IS NULL AND created_at >= datetime('now', '-1 hour')",
+                "UPDATE memories SET user_id = ? WHERE user_id IS NULL",
                 (uid,),
             )
             db.commit()
             mems = db.execute(
-                'SELECT * FROM memories WHERE user_id = ? ORDER BY created_at DESC', (uid,)
+                '''SELECT * FROM memories
+                   WHERE user_id = ? OR user_id IS NULL
+                   ORDER BY created_at DESC''',
+                (uid,),
             ).fetchall()
-            if not mems:
-                other_owned = db.execute(
-                    'SELECT COUNT(*) FROM memories WHERE user_id IS NOT NULL AND user_id != ?',
-                    (uid,),
-                ).fetchone()[0]
-                null_count = db.execute(
-                    'SELECT COUNT(*) FROM memories WHERE user_id IS NULL'
-                ).fetchone()[0]
-                if other_owned == 0 and null_count > 0:
-                    db.execute('UPDATE memories SET user_id = ? WHERE user_id IS NULL', (uid,))
-                    db.commit()
-                    mems = db.execute(
-                        'SELECT * FROM memories WHERE user_id = ? ORDER BY created_at DESC', (uid,)
-                    ).fetchall()
         except Exception as e:
             print('[milkyway] memories list error:', e)
             try:

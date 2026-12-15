@@ -9,11 +9,24 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def get_db_path() -> str:
+    """Resolve SQLite path. Prefer explicit env so deploys can use a persistent disk.
+    On Render without MILKYWAY_DB, falls back to /var/data if present, else /tmp (ephemeral).
+    Locally always uses the project milkyway.db so restarts do not create a second empty DB.
+    """
     if os.environ.get("MILKYWAY_DB"):
         return os.environ["MILKYWAY_DB"]
     if os.environ.get("DATABASE_PATH"):
         return os.environ["DATABASE_PATH"]
     if os.environ.get("RENDER") or os.environ.get("RENDER_EXTERNAL_URL"):
+        # Prefer persistent disk mount if the operator attached one
+        for candidate in ("/var/data/milkyway.db", "/data/milkyway.db", "/opt/render/project/src/milkyway.db"):
+            parent = Path(candidate).parent
+            if parent.exists() or candidate.startswith("/opt/render"):
+                try:
+                    parent.mkdir(parents=True, exist_ok=True)
+                    return candidate
+                except Exception:
+                    continue
         return "/tmp/milkyway/milkyway.db"
     return str(ROOT / "milkyway.db")
 
