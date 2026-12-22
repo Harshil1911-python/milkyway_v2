@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Login slides admin | Milkyway</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: Inter, system-ui, sans-serif;
+      background: #f4f2f8;
+      color: #1e1b2e;
+      min-height: 100vh;
+      padding: 32px 20px 60px;
+    }
+    .wrap { max-width: 920px; margin: 0 auto; }
+    h1 { font-size: 1.5rem; font-weight: 700; letter-spacing: -0.03em; margin-bottom: 6px; }
+    .sub { color: #5b5670; font-size: 0.95rem; margin-bottom: 28px; }
+    .card {
+      background: #fff;
+      border: 1px solid #ebe7f2;
+      padding: 22px;
+      margin-bottom: 16px;
+    }
+    .card h2 { font-size: 1rem; font-weight: 650; margin-bottom: 14px; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+    @media (max-width: 700px) { .grid { grid-template-columns: 1fr; } }
+    .slide-card {
+      border: 1px solid #ebe7f2;
+      background: #faf9fc;
+      padding: 14px;
+    }
+    .slide-card h3 { font-size: 0.9rem; margin-bottom: 10px; font-weight: 600; }
+    .preview {
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      background: #e8e4f0;
+      border: 1px solid #ddd6eb;
+      object-fit: cover;
+      display: block;
+      margin-bottom: 12px;
+    }
+    .preview.empty {
+      display: grid;
+      place-items: center;
+      color: #9b95ad;
+      font-size: 13px;
+    }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    input[type="file"] { font-size: 13px; max-width: 100%; }
+    button, .btn {
+      border: 0;
+      border-radius: 0;
+      padding: 10px 14px;
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-primary { background: #7c5cfc; color: #fff; }
+    .btn-primary:hover { background: #6d4eef; }
+    .btn-danger { background: #fff; color: #b91c1c; border: 1px solid #fecaca; }
+    .btn-danger:hover { background: #fef2f2; }
+    .btn-dark { background: #171717; color: #fff; }
+    .login-box { max-width: 380px; margin: 80px auto 0; }
+    .login-box label { display: block; font-size: 13px; color: #5b5670; margin-bottom: 6px; }
+    .login-box input[type="password"] {
+      width: 100%; height: 48px; padding: 0 14px;
+      border: 1px solid #ebe7f2; border-radius: 0; margin-bottom: 12px;
+      font: inherit;
+    }
+    .msg {
+      margin-bottom: 14px; padding: 10px 12px; font-size: 13.5px;
+      border: 1px solid #b7e4c7; background: #f0fdf4; color: #166534;
+    }
+    .msg.err { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
+    .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; }
+    a { color: #7c5cfc; text-decoration: none; font-size: 13px; font-weight: 500; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    {% if not admin_ok %}
+    <div class="login-box card">
+      <h1>Slides admin</h1>
+      <p class="sub">Enter admin password to manage login carousel images.</p>
+      {% if error %}<div class="msg err">{{ error }}</div>{% endif %}
+      <form method="POST" action="{{ url_for('admin_slides') }}">
+        <input type="hidden" name="action" value="login">
+        <label for="password">Password</label>
+        <input id="password" type="password" name="password" required autofocus placeholder="Admin password">
+        <button class="btn-primary" type="submit" style="width:100%">Continue</button>
+      </form>
+    </div>
+    {% else %}
+    <div class="top">
+      <div>
+        <h1>Login slides</h1>
+        <p class="sub">Upload or delete slides 1–4 shown on the sign-in page.</p>
+      </div>
+      <div class="row">
+        <a href="{{ url_for('login') }}">View login</a>
+        <form method="POST" action="{{ url_for('admin_slides') }}" style="display:inline">
+          <input type="hidden" name="action" value="logout">
+          <button class="btn-dark" type="submit">Lock admin</button>
+        </form>
+      </div>
+    </div>
+    {% if message %}<div class="msg">{{ message }}</div>{% endif %}
+    {% if error %}<div class="msg err">{{ error }}</div>{% endif %}
+    <div class="grid">
+      {% for i in range(1, 5) %}
+      <div class="slide-card">
+        <h3>Slide {{ i }} · image{{ i }}.jpg</h3>
+        {% if slides[i] %}
+        <img class="preview" src="{{ url_for('static', filename='slides/image' ~ i ~ '.jpg') }}?v={{ slides[i] }}" alt="Slide {{ i }}">
+        {% else %}
+        <div class="preview empty">No image uploaded</div>
+        {% endif %}
+        <form method="POST" action="{{ url_for('admin_slides') }}" enctype="multipart/form-data" class="row">
+          <input type="hidden" name="action" value="upload">
+          <input type="hidden" name="slot" value="{{ i }}">
+          <input type="file" name="file" accept="image/jpeg,image/png,image/webp,image/gif" required>
+          <button class="btn-primary" type="submit">Upload</button>
+        </form>
+        {% if slides[i] %}
+        <form method="POST" action="{{ url_for('admin_slides') }}" style="margin-top:8px" onsubmit="return confirm('Delete slide {{ i }}?');">
+          <input type="hidden" name="action" value="delete">
+          <input type="hidden" name="slot" value="{{ i }}">
+          <button class="btn-danger" type="submit">Delete</button>
+        </form>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </div>
+</body>
+</html>

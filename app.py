@@ -192,7 +192,7 @@ def require_login_for_app():
     Also invalidate stale sessions (user_id in cookie but no matching DB user).
     """
     public_prefixes = (
-        '/login', '/signup', '/logout', '/static',
+        '/login', '/signup', '/logout', '/static', '/admin',
         '/oauth', '/.well-known', '/mcp', '/privacy', '/api/',
     )
     path = request.path or '/'
@@ -362,19 +362,163 @@ def get_profile():
         row = db.execute('SELECT * FROM profile WHERE id = 1').fetchone()
     return row
 
+
+# ---------- LOGIN SLIDES ADMIN ----------
+import time as _time
+from pathlib import Path as _Path
+from werkzeug.utils import secure_filename
+
+SLIDES_DIR = _Path(app.root_path) / 'static' / 'slides'
+SLIDES_DIR.mkdir(parents=True, exist_ok=True)
+ADMIN_SLIDES_PASSWORD = os.environ.get('MILKYWAY_SLIDES_ADMIN_PASSWORD', 'admin123')
+ALLOWED_SLIDE_EXT = {'.jpg', '.jpeg', '.png', '.webp', '.gif'}
+
+
+def _slide_path(slot: int) -> _Path:
+    return SLIDES_DIR / f'image{int(slot)}.jpg'
+
+
+def _slide_versions() -> dict:
+    out = {}
+    for i in range(1, 5):
+        p = _slide_path(i)
+        out[i] = int(p.stat().st_mtime) if p.is_file() else 0
+    return out
+
+
+@app.context_processor
+def inject_slide_versions():
+    try:
+        return {'slide_versions': _slide_versions()}
+    except Exception:
+        return {'slide_versions': {1: 0, 2: 0, 3: 0, 4: 0}}
+
+
+@app.route('/admin', methods=['GET', 'POST'])
+def admin_slides():
+    """Password-gated UI to upload/delete login carousel slides 1–4."""
+    message = None
+    error = None
+    admin_ok = bool(session.get('slides_admin_ok'))
+
+    if request.method == 'POST':
+        action = (request.form.get('action') or '').strip()
+        if action == 'login':
+            if (request.form.get('password') or '') == ADMIN_SLIDES_PASSWORD:
+                session['slides_admin_ok'] = True
+                admin_ok = True
+            else:
+                error = 'Wrong password.'
+                admin_ok = False
+        elif action == 'logout':
+            session.pop('slides_admin_ok', None)
+            admin_ok = False
+        elif not admin_ok:
+            error = 'Admin login required.'
+        elif action == 'upload':
+            try:
+                slot = int(request.form.get('slot') or 0)
+            except ValueError:
+                slot = 0
+            if slot not in (1, 2, 3, 4):
+                error = 'Invalid slide number.'
+            else:
+                f = request.files.get('file')
+                if not f or not f.filename:
+                    error = 'Choose an image file.'
+                else:
+                    name = secure_filename(f.filename)
+                    ext = _Path(name).suffix.lower()
+                    if ext not in ALLOWED_SLIDE_EXT:
+                        error = 'Use jpg, png, webp, or gif.'
+                    else:
+                        dest = _slide_path(slot)
+                        dest.parent.mkdir(parents=True, exist_ok=True)
+                        data = f.read()
+                        dest.write_bytes(data)
+                        message = f'Slide {slot} uploaded.'
+        elif action == 'delete':
+            try:
+                slot = int(request.form.get('slot') or 0)
+            except ValueError:
+                slot = 0
+            if slot not in (1, 2, 3, 4):
+                error = 'Invalid slide number.'
+            else:
+                p = _slide_path(slot)
+                if p.is_file():
+                    p.unlink()
+                    message = f'Slide {slot} deleted.'
+                else:
+                    error = f'Slide {slot} is already empty.'
+
+    slides = {i: (_slide_path(i).is_file()) for i in range(1, 5)}
+    # version map for cache-bust in template
+    versions = _slide_versions()
+    slides_display = {i: versions[i] for i in range(1, 5) if versions[i]}
+    return render_template(
+        'admin_slides.html',
+        admin_ok=admin_ok,
+        slides=slides_display,
+        message=message,
+        error=error,
+    )
+
+
 # ---------- AUTH ----------
+LOGIN_MAX_FAILS = 3
+LOGIN_LOCK_SECONDS = 5 * 60
+
+
+def _login_lock_state():
+    import time
+    until = session.get('login_lock_until')
+    if not until:
+        return False, 0, None
+    now = time.time()
+    if now >= float(until):
+        session.pop('login_lock_until', None)
+        session.pop('login_fails', None)
+        return False, 0, None
+    remaining = int(float(until) - now)
+    return True, remaining, int(float(until) * 1000)
+
+
+def _register_login_failure():
+    import time
+    fails = int(session.get('login_fails') or 0) + 1
+    session['login_fails'] = fails
+    if fails >= LOGIN_MAX_FAILS:
+        session['login_lock_until'] = time.time() + LOGIN_LOCK_SECONDS
+        session['login_fails'] = 0
+        return True
+    return False
+
+
+def _clear_login_failures():
+    session.pop('login_fails', None)
+    session.pop('login_lock_until', None)
+
+
 @app.route('/login', methods=['GET', 'POST'])
 def login():
     from core.db import init_app_tables
     init_app_tables()
     if session.get('user_id'):
         return redirect(url_for('dashboard'))
-    if request.method == 'POST':
-        email = (request.form.get('email') or '').strip()
-        password = request.form.get('password') or ''
+
+    locked, remaining, lock_until_ms = _login_lock_state()
+    login_failed = False
+    login_ok = False
+    signed_out = bool(session.pop('just_signed_out', None))
+
+    if request.method == 'POST' and not locked:
+        email = (request.form.get('email') or request.form.get('manifestId') or '').strip()
+        password = request.form.get('password') or request.form.get('manifestCode') or ''
         from core.oauth_store import authenticate_user
         user = authenticate_user(email, password)
         if user:
+            _clear_login_failures()
             session.clear()
             session['user_id'] = user['id']
             session['user_email'] = user['email']
@@ -383,10 +527,21 @@ def login():
             next_url = request.args.get('next') or url_for('dashboard')
             if not next_url.startswith('/'):
                 next_url = url_for('dashboard')
-            flash('Welcome back!', 'success')
             return redirect(next_url)
-        flash('Invalid email or password.', 'error')
-    return render_template('login.html', mode='login')
+        if _register_login_failure():
+            locked, remaining, lock_until_ms = _login_lock_state()
+        login_failed = True
+
+    return render_template(
+        'login.html',
+        mode='login',
+        locked=locked,
+        lock_remaining_min=max(1, (remaining + 59) // 60) if locked else 0,
+        lock_until_ms=lock_until_ms,
+        login_failed=login_failed,
+        login_ok=login_ok,
+        signed_out=signed_out,
+    )
 
 
 @app.route('/signup', methods=['GET', 'POST'])
@@ -430,13 +585,13 @@ def signup():
                 log_activity('Auth', f'Signup: {email}')
                 flash('Account created! Welcome to Milkyway.', 'success')
                 return redirect(url_for('dashboard'))
-    return render_template('login.html', mode='signup')
+    return render_template('login_signup.html', mode='signup')
 
 
 @app.route('/logout')
 def logout():
     session.clear()
-    flash('You have been signed out.', 'success')
+    session['just_signed_out'] = True
     return redirect(url_for('login'))
 
 
@@ -447,6 +602,52 @@ def inject_profile():
         return {'profile': get_profile()}
     except Exception:
         return {'profile': {'name': 'Explorer', 'role': 'Administrator', 'photo': ''}}
+
+def sync_memories_for_user(uid):
+    """Align ownership so Dashboard and Memories list the same rows."""
+    if uid is None:
+        return
+    db = get_db()
+    ensure_user_columns(db)
+    try:
+        db.execute('UPDATE memories SET user_id = ? WHERE user_id IS NULL', (uid,))
+        mine = db.execute('SELECT COUNT(*) FROM memories WHERE user_id = ?', (uid,)).fetchone()[0]
+        total = db.execute('SELECT COUNT(*) FROM memories').fetchone()[0]
+        if mine == 0 and total > 0:
+            db.execute('UPDATE memories SET user_id = ?', (uid,))
+        db.commit()
+    except Exception as e:
+        print('[milkyway] sync_memories_for_user:', e)
+
+
+def count_user_memories(uid):
+    db = get_db()
+    if uid is None:
+        return db.execute('SELECT COUNT(*) FROM memories').fetchone()[0]
+    try:
+        sync_memories_for_user(uid)
+        return db.execute(
+            'SELECT COUNT(*) FROM memories WHERE user_id = ? OR user_id IS NULL', (uid,)
+        ).fetchone()[0]
+    except Exception:
+        return db.execute('SELECT COUNT(*) FROM memories').fetchone()[0]
+
+
+def list_user_memories(uid, limit=None, order='created_at DESC'):
+    db = get_db()
+    ensure_user_columns(db)
+    if uid is not None:
+        sync_memories_for_user(uid)
+        sql = 'SELECT * FROM memories WHERE user_id = ? OR user_id IS NULL ORDER BY ' + order
+        params = (uid,)
+    else:
+        sql = 'SELECT * FROM memories ORDER BY ' + order
+        params = ()
+    if limit:
+        sql += ' LIMIT ?'
+        params = params + (limit,)
+    return db.execute(sql, params).fetchall()
+
 
 @app.route('/')
 @login_required
@@ -483,16 +684,30 @@ def dashboard():
             except Exception:
                 total_mcps_fetched = 0
 
+    user = get_current_user()
+    uid = user['id'] if user else None
+    if uid is not None:
+        sync_memories_for_user(uid)
+        try:
+            total_namespaces = db.execute(
+                'SELECT COUNT(*) FROM namespaces WHERE user_id = ? OR user_id IS NULL', (uid,)
+            ).fetchone()[0]
+        except Exception:
+            pass
+    recent_memories = list_user_memories(uid, limit=5)
+    total_memories = count_user_memories(uid)
     return render_template(
         'dashboard.html',
         profile=profile,
-        total_memories=db.execute('SELECT COUNT(*) FROM memories').fetchone()[0],
+        total_memories=total_memories,
         total_namespaces=total_namespaces,
         total_apis_fetched=total_apis_fetched,
         total_mcps_fetched=total_mcps_fetched,
-        recent_memories=db.execute('SELECT * FROM memories ORDER BY created_at DESC LIMIT 5').fetchall(),
+        recent_memories=recent_memories,
         recent_activities=db.execute('SELECT * FROM activities ORDER BY created_at DESC LIMIT 6').fetchall(),
     )
+
+
 
 # ---------- MEMORIES ----------
 @app.route('/memories')
@@ -517,18 +732,8 @@ def memories():
             namespaces = []
         try:
             ensure_user_columns(db)
-            # Claim any unowned memories for this user so restarts don't hide them
-            db.execute(
-                "UPDATE memories SET user_id = ? WHERE user_id IS NULL",
-                (uid,),
-            )
-            db.commit()
-            mems = db.execute(
-                '''SELECT * FROM memories
-                   WHERE user_id = ? OR user_id IS NULL
-                   ORDER BY created_at DESC''',
-                (uid,),
-            ).fetchall()
+            sync_memories_for_user(uid)
+            mems = list_user_memories(uid)
         except Exception as e:
             print('[milkyway] memories list error:', e)
             try:
@@ -1053,8 +1258,8 @@ def playground():
     user = get_current_user()
     uid = user['id'] if user else None
     try:
-        total_memories = db.execute('SELECT COUNT(*) FROM memories').fetchone()[0]
-        recent_memories = db.execute('SELECT * FROM memories ORDER BY created_at DESC LIMIT 8').fetchall()
+        total_memories = count_user_memories(uid)
+        recent_memories = list_user_memories(uid, limit=8)
     except Exception:
         total_memories, recent_memories = 0, []
     namespaces = []
@@ -1555,9 +1760,35 @@ def privacy():
     return render_template('privacy.html')
 
 # ---------- SETTINGS ----------
-@app.route('/settings')
+@app.route('/settings', methods=['GET', 'POST'])
+@login_required
 def settings():
-    return render_template('settings.html')
+    from core.llm_memory import set_setting, llm_settings
+    message = None
+    error = None
+    db = get_db()
+    if request.method == 'POST':
+        api_key = (request.form.get('llm_api_key') or '').strip()
+        base_url = (request.form.get('llm_base_url') or '').strip() or 'https://api.groq.com/openai/v1'
+        model = (request.form.get('llm_model') or '').strip() or 'openai/gpt-oss-20b'
+        if api_key:
+            set_setting(db, 'llm_api_key', api_key)
+        set_setting(db, 'llm_base_url', base_url.rstrip('/'))
+        set_setting(db, 'llm_model', model)
+        message = 'Inference settings saved.'
+        try:
+            log_activity('Settings', 'Updated LLM inference settings')
+        except Exception:
+            pass
+    cfg = llm_settings(db)
+    return render_template(
+        'settings.html',
+        llm_base_url=cfg.get('base_url') or 'https://api.groq.com/openai/v1',
+        llm_model=cfg.get('model') or 'openai/gpt-oss-20b',
+        has_llm_key=bool(cfg.get('api_key')),
+        message=message,
+        error=error,
+    )
 
 # ---------- GLOBAL SEARCH ----------
 @app.route('/search')
@@ -1699,54 +1930,131 @@ def api_add_memory():
 
 @app.route('/api/fetch-url', methods=['POST'])
 def api_fetch_url():
-    """Fetch public webpage text for use as memory content."""
-    import re
+    """Fetch one or more webpages; organize + semantic-chunk with configured LLM."""
+    import re as _re
     from html import unescape
+    from core.llm_memory import organize_and_chunk_text
     data = request.get_json(silent=True) or {}
-    url = (data.get('url') or request.form.get('url') or '').strip()
-    if not url:
+    raw_urls = data.get('urls') or data.get('url') or request.form.get('urls') or request.form.get('url') or ''
+    if isinstance(raw_urls, str):
+        urls = [u.strip() for u in _re.split(r'[\n,]+', raw_urls) if u.strip()]
+    elif isinstance(raw_urls, (list, tuple)):
+        urls = [str(u).strip() for u in raw_urls if str(u).strip()]
+    else:
+        urls = []
+    if not urls:
         return {'ok': False, 'error': 'url required'}, 400
-    if not url.startswith(('http://', 'https://')):
-        url = 'https://' + url
+    if len(urls) > 8:
+        return {'ok': False, 'error': 'Maximum 8 URLs per import'}, 400
+    organize = bool(data.get('organize', True))
+    results, combined_parts, all_chunks, titles = [], [], [], []
+    headers = {
+        'User-Agent': 'MilkywayMemoryBot/1.0 (+https://milkyway.local)',
+        'Accept': 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.8',
+    }
     try:
         import httpx
-        headers = {
-            'User-Agent': 'MilkywayMemoryBot/1.0 (+https://milkyway.local)',
-            'Accept': 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.8',
-        }
-        with httpx.Client(timeout=20.0, follow_redirects=True, headers=headers) as client:
-            resp = client.get(url)
-        if resp.status_code >= 400:
-            return {'ok': False, 'error': f'HTTP {resp.status_code}'}, 400
-        ctype = (resp.headers.get('content-type') or '').lower()
-        raw = resp.text or ''
-        title = ''
-        # Extract title
-        m = re.search(r'<title[^>]*>(.*?)</title>', raw, re.I | re.S)
-        if m:
-            title = re.sub(r'\s+', ' ', unescape(re.sub(r'<[^>]+>', '', m.group(1)))).strip()
-        # Remove scripts/styles
-        text_body = re.sub(r'(?is)<(script|style|noscript|svg|iframe)[^>]*>.*?</\1>', ' ', raw)
-        text_body = re.sub(r'(?is)<!--.*?-->', ' ', text_body)
-        text_body = re.sub(r'(?is)<[^>]+>', ' ', text_body)
-        text_body = unescape(text_body)
-        text_body = re.sub(r'[ \t]+', ' ', text_body)
-        text_body = re.sub(r'\n{3,}', '\n\n', text_body)
-        text_body = re.sub(r' +\n', '\n', text_body).strip()
-        # Cap size
-        if len(text_body) > 12000:
-            text_body = text_body[:12000] + '\n\n[…truncated]'
-        if not text_body:
-            return {'ok': False, 'error': 'No readable text found on that page'}, 400
-        return {
-            'ok': True,
-            'url': url,
-            'title': title,
-            'content': text_body,
-            'chars': len(text_body),
-        }
     except Exception as e:
-        return {'ok': False, 'error': str(e)[:200]}, 400
+        return {'ok': False, 'error': 'httpx missing: %s' % e}, 500
+
+    def _extract(html):
+        title = ''
+        mt = _re.search(r'<title[^>]*>(.*?)</title>', html, _re.I | _re.S)
+        if mt:
+            title = _re.sub(r'\s+', ' ', unescape(_re.sub(r'<[^>]+>', '', mt.group(1)))).strip()
+        body = _re.sub(r'(?is)<(script|style|noscript|svg|iframe|nav|footer|header)[^>]*>.*?</\1>', ' ', html)
+        body = _re.sub(r'(?is)<!--.*?-->', ' ', body)
+        body = _re.sub(r'(?is)<[^>]+>', '\n', body)
+        body = unescape(body)
+        body = _re.sub(r'[ \t]+', ' ', body)
+        body = _re.sub(r'\n{3,}', '\n\n', body)
+        body = _re.sub(r' +\n', '\n', body).strip()
+        if len(body) > 14000:
+            body = body[:14000] + '\n\n[...truncated]'
+        return title, body
+
+    db = get_db()
+    with httpx.Client(timeout=25.0, follow_redirects=True, headers=headers) as client:
+        for url in urls:
+            if not url.startswith(('http://', 'https://')):
+                url = 'https://' + url
+            try:
+                resp = client.get(url)
+                if resp.status_code >= 400:
+                    results.append({'url': url, 'ok': False, 'error': 'HTTP %s' % resp.status_code})
+                    continue
+                title, body = _extract(resp.text or '')
+                if not body:
+                    results.append({'url': url, 'ok': False, 'error': 'No readable text'})
+                    continue
+                if organize:
+                    title2, organized, chunks = organize_and_chunk_text(db, title, body, source_url=url)
+                else:
+                    title2, organized, chunks = title, body, []
+                results.append({
+                    'url': url, 'ok': True, 'title': title2, 'content': organized,
+                    'chunks': chunks, 'chars': len(organized or ''),
+                })
+                titles.append(title2 or title or url)
+                combined_parts.append('## %s\nSource: %s\n\n%s' % (title2 or title or url, url, organized))
+                for c in chunks:
+                    all_chunks.append('[%s] %s' % (title2 or title, c))
+            except Exception as e:
+                results.append({'url': url, 'ok': False, 'error': str(e)[:200]})
+
+    ok_count = sum(1 for r in results if r.get('ok'))
+    if ok_count == 0:
+        return {'ok': False, 'error': (results[0].get('error') if results else 'Fetch failed'), 'results': results}, 400
+    combined = '\n\n---\n\n'.join(combined_parts)
+    main_title = titles[0] if len(titles) == 1 else 'Imported (%s pages)' % ok_count
+    return {
+        'ok': True, 'title': main_title, 'content': combined, 'chunks': all_chunks[:40],
+        'chars': len(combined), 'results': results, 'count': ok_count,
+    }
+
+
+@app.route('/api/playground/chat', methods=['POST'])
+@login_required
+def api_playground_chat():
+    """Chat using configured LLM + existing memories as context."""
+    from core.llm_memory import call_llm, llm_settings
+    data = request.get_json(silent=True) or {}
+    message = (data.get('message') or data.get('prompt') or '').strip()
+    if not message:
+        return {'ok': False, 'error': 'message required'}, 400
+    use_memory = data.get('use_memory', True)
+    user = get_current_user()
+    uid = user['id'] if user else None
+    context_bits = []
+    if use_memory:
+        try:
+            for m in list_user_memories(uid, limit=12):
+                try:
+                    title = m['title']
+                    content = m['content'] or ''
+                except Exception:
+                    title, content = '', ''
+                snippet = (content or '')[:800]
+                if title or snippet:
+                    context_bits.append('- %s: %s' % (title, snippet))
+        except Exception as e:
+            print('[milkyway] playground memory load:', e)
+    system = (
+        'You are Milkyway Playground. Answer using the user memory context when relevant. '
+        'If the context does not contain the answer, say so and answer carefully from general knowledge.'
+    )
+    if context_bits:
+        system += '\n\nMemory context:\n' + '\n'.join(context_bits)
+    try:
+        db = get_db()
+        reply = call_llm(db, [
+            {'role': 'system', 'content': system},
+            {'role': 'user', 'content': message},
+        ], temperature=0.3, max_tokens=2048)
+        return {'ok': True, 'reply': reply, 'model': llm_settings(db)['model'], 'memories_used': len(context_bits)}
+    except Exception as e:
+        return {'ok': False, 'error': str(e)[:300]}, 400
+
 
 
 @app.route('/api/charts')

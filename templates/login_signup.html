@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Milkyway — Sign in</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='favicon-32.png') }}">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      background: #0a0a0a;
+      color: #f5f5f7;
+    }
+    .auth-left {
+      flex: 0 0 420px;
+      max-width: 100%;
+      padding: 48px 40px;
+      display: flex;
+      flex-direction: column;
+      background: #0a0a0a;
+    }
+    .logo {
+      display: flex;
+      align-items: center;
+      margin-bottom: 48px;
+    }
+    .logo img, .logo .logo-wordmark {
+      height: 32px;
+      width: auto;
+      max-width: 180px;
+      object-fit: contain;
+      display: block;
+      /* wordmark is dark-on-transparent; invert for dark left panel */
+      filter: brightness(0) invert(1);
+    }
+    .logo .logo-icon-only {
+      height: 36px;
+      width: 36px;
+      filter: none;
+    }
+    h1 {
+      font-size: 1.75rem;
+      font-weight: 600;
+      letter-spacing: -0.03em;
+      margin-bottom: 8px;
+    }
+    .subtitle {
+      color: #a1a1aa;
+      font-size: 0.95rem;
+      margin-bottom: 32px;
+    }
+    .auth-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      width: 100%;
+      padding: 12px 16px;
+      border-radius: 10px;
+      border: 1px solid #2a2a2a;
+      background: #141414;
+      color: #f5f5f7;
+      font-size: 0.95rem;
+      font-weight: 500;
+      cursor: pointer;
+      margin-bottom: 10px;
+      text-decoration: none;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .auth-btn:hover { background: #1c1c1c; border-color: #3a3a3a; }
+    .auth-btn.disabled, .auth-btn[disabled] {
+      opacity: 0.45;
+      cursor: not-allowed;
+      pointer-events: none;
+    }
+    .auth-btn .badge {
+      margin-left: auto;
+      font-size: 0.7rem;
+      color: #71717a;
+      font-weight: 500;
+    }
+    .divider {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin: 20px 0;
+      color: #52525b;
+      font-size: 0.8rem;
+    }
+    .divider::before, .divider::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: #2a2a2a;
+    }
+    .form-group { margin-bottom: 14px; }
+    .form-group label {
+      display: block;
+      font-size: 0.85rem;
+      font-weight: 500;
+      color: #a1a1aa;
+      margin-bottom: 6px;
+    }
+    .form-group input {
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid #2a2a2a;
+      background: #141414;
+      color: #f5f5f7;
+      font-size: 0.95rem;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    .form-group input:focus { border-color: #7c5cfc; }
+    .form-group input::placeholder { color: #52525b; }
+    .btn-primary {
+      width: 100%;
+      padding: 12px 16px;
+      border-radius: 10px;
+      border: none;
+      background: #7c5cfc;
+      color: #fff;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      margin-top: 8px;
+      transition: background 0.15s;
+    }
+    .btn-primary:hover { background: #6d4eef; }
+    .footer-links {
+      margin-top: auto;
+      padding-top: 32px;
+      font-size: 0.8rem;
+      color: #71717a;
+      text-align: center;
+    }
+    .footer-links a { color: #a1a1aa; text-decoration: underline; }
+    .footer-links a:hover { color: #f5f5f7; }
+    .error-box {
+      background: rgba(239, 68, 68, 0.12);
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      color: #fca5a5;
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 0.875rem;
+      margin-bottom: 16px;
+    }
+    .success-box {
+      background: rgba(34, 197, 94, 0.12);
+      border: 1px solid rgba(34, 197, 94, 0.35);
+      color: #86efac;
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 0.875rem;
+      margin-bottom: 16px;
+    }
+    .switch-mode {
+      text-align: center;
+      margin-top: 20px;
+      font-size: 0.9rem;
+      color: #a1a1aa;
+    }
+    .switch-mode a { color: #a78bfa; text-decoration: none; font-weight: 500; }
+    .switch-mode a:hover { text-decoration: underline; }
+
+    .auth-right {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+      background: linear-gradient(160deg, #7dd3fc 0%, #bae6fd 30%, #e0f2fe 60%, #f0f9ff 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 40px;
+    }
+    .auth-right::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background:
+        radial-gradient(ellipse 80% 50% at 50% 20%, rgba(255,255,255,0.4), transparent),
+        url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%23ffffff' fill-opacity='0.15'%3E%3Ccircle cx='30' cy='30' r='4'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
+      opacity: 0.9;
+    }
+    .testimonial-card {
+      position: relative;
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(12px);
+      border-radius: 16px;
+      padding: 28px 32px;
+      max-width: 420px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.12);
+      color: #1e1b2e;
+    }
+    .testimonial-card p {
+      font-size: 1.05rem;
+      line-height: 1.55;
+      margin-bottom: 8px;
+      font-weight: 500;
+    }
+    .testimonial-card .sub {
+      font-size: 0.9rem;
+      color: #5b5670;
+      margin-bottom: 20px;
+    }
+    .author {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .author img {
+      width: 40px; height: 40px;
+      border-radius: 50%;
+      object-fit: cover;
+      background: #e5e7eb;
+    }
+    .author .name { font-weight: 600; font-size: 0.95rem; }
+    .author .role { font-size: 0.8rem; color: #6b7280; }
+    .stats {
+      display: flex;
+      gap: 10px;
+      margin-top: 24px;
+      flex-wrap: wrap;
+    }
+    .stat-pill {
+      background: rgba(255,255,255,0.85);
+      border: 1px solid rgba(0,0,0,0.06);
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 0.8rem;
+      font-weight: 500;
+      color: #374151;
+    }
+    .avatars {
+      display: flex;
+      justify-content: center;
+      margin-bottom: 16px;
+      gap: -8px;
+    }
+    .avatars span {
+      width: 36px; height: 36px;
+      border-radius: 50%;
+      border: 2px solid #fff;
+      background: #c4b5fd;
+      margin-left: -8px;
+      display: grid;
+      place-items: center;
+      font-size: 0.7rem;
+      font-weight: 600;
+      color: #4c1d95;
+    }
+    .avatars span:first-child { margin-left: 0; }
+    @media (max-width: 900px) {
+      .auth-right { display: none; }
+      .auth-left { flex: 1; max-width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <div class="auth-left">
+    <div class="logo">
+      <img src="{{ url_for('static', filename='logo-wordmark.svg') }}" alt="Milkyway" class="logo-wordmark"
+           onerror="this.onerror=null;this.src='{{ url_for('static', filename='logo-full.png') }}';">
+    </div>
+
+    <h1>{% if mode == 'signup' %}Create your account{% else %}Your memory layer awaits{% endif %}</h1>
+    <p class="subtitle">{% if mode == 'signup' %}Sign up to start building shared memory across AIs.{% else %}Sign in or create an account to get started.{% endif %}</p>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for category, message in messages %}
+        <div class="{% if category == 'error' %}error-box{% else %}success-box{% endif %}">{{ message }}</div>
+      {% endfor %}
+    {% endwith %}
+
+    <!-- Social buttons (disabled for now) -->
+    <button type="button" class="auth-btn disabled" disabled title="Coming soon">
+      <svg width="18" height="18" viewBox="0 0 24 24"><path fill="#EA4335" d="M5.266 9.765A7.077 7.077 0 0 1 12 4.909c1.69 0 3.218.6 4.418 1.582L19.91 3C17.782 1.145 15.055 0 12 0 7.27 0 3.198 2.698 1.24 6.65l4.026 3.115Z"/><path fill="#34A853" d="M16.04 18.013c-1.09.703-2.474 1.078-4.04 1.078a7.077 7.077 0 0 1-6.723-4.823l-4.04 3.067A11.965 11.965 0 0 0 12 24c2.933 0 5.735-1.043 7.834-3l-3.793-2.987Z"/><path fill="#4A90E2" d="M19.834 21c2.195-2.048 3.62-5.096 3.62-9 0-.71-.109-1.473-.272-2.182H12v4.637h6.436c-.317 1.559-1.17 2.922-2.602 3.79L19.834 21Z"/><path fill="#FBBC05" d="M5.277 14.268A7.12 7.12 0 0 1 4.909 12c0-.782.125-1.533.357-2.235L1.24 6.65A11.934 11.934 0 0 0 0 12c0 1.92.445 3.73 1.237 5.335l4.04-3.067Z"/></svg>
+      Continue with Google
+      <span class="badge">Soon</span>
+    </button>
+    <button type="button" class="auth-btn disabled" disabled title="Coming soon">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12Z"/></svg>
+      Continue with GitHub
+      <span class="badge">Soon</span>
+    </button>
+
+    <div class="divider">OR</div>
+
+    {% if mode == 'signup' %}
+    <form method="POST" action="{{ url_for('signup') }}">
+      <div class="form-group">
+        <label>Full name</label>
+        <input type="text" name="full_name" placeholder="Your name" required value="{{ request.form.full_name or '' }}">
+      </div>
+      <div class="form-group">
+        <label>Email address</label>
+        <input type="email" name="email" placeholder="you@example.com" required value="{{ request.form.email or '' }}">
+      </div>
+      <div class="form-group">
+        <label>Password</label>
+        <input type="password" name="password" placeholder="At least 8 characters" required minlength="8">
+      </div>
+      <div class="form-group">
+        <label>Confirm password</label>
+        <input type="password" name="password_confirm" placeholder="Confirm password" required minlength="8">
+      </div>
+      <button type="submit" class="btn-primary">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        Create account
+      </button>
+    </form>
+    <p class="switch-mode">Already have an account? <a href="{{ url_for('login') }}">Sign in</a></p>
+    {% else %}
+    <form method="POST" action="{{ url_for('login') }}">
+      <div class="form-group">
+        <label>Email address</label>
+        <input type="email" name="email" placeholder="you@example.com" required value="{{ request.form.email or '' }}" autocomplete="email">
+      </div>
+      <div class="form-group">
+        <label>Password</label>
+        <input type="password" name="password" placeholder="Your password" required autocomplete="current-password">
+      </div>
+      <button type="submit" class="btn-primary">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        Log in with email
+      </button>
+    </form>
+    <p class="switch-mode">Don't have an account? <a href="{{ url_for('signup') }}">Sign up</a></p>
+    {% endif %}
+
+    <div class="footer-links">
+      By continuing, you agree to our <a href="/privacy">Terms</a> and <a href="/privacy">Privacy Policy</a>.
+    </div>
+  </div>
+
+  <div class="auth-right">
+    <div>
+      <div class="avatars">
+        <span>HM</span>
+        <span>AI</span>
+        <span>MW</span>
+      </div>
+      <div class="testimonial-card">
+        <p>Tried almost everything — structured memory files, qmd etc. The only thing that works reliably is Milkyway.</p>
+        <p class="sub">Not facing any memory issues after setting it up.</p>
+        <div class="author">
+          <img src="{{ url_for('static', filename='default-avatar.png') }}" alt="">
+          <div>
+            <div class="name">Harshil Mathur</div>
+            <div class="role">Founder</div>
+          </div>
+        </div>
+      </div>
+      <div class="stats">
+        <span class="stat-pill">100B+ tokens a month</span>
+        <span class="stat-pill">&lt;300ms p95 recall</span>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

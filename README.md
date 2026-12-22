@@ -7,7 +7,7 @@ All AIs share the same SQLite memory store. Dashboard UI included.
 
 ### Dashboard auth
 - Email **sign up** and **log in** (Google / GitHub buttons are shown but disabled for now).
-- Default admin (if no users yet): `admin@milkyway.local` / `admin123` (override with `MILKYWAY_ADMIN_EMAIL` / `MILKYWAY_ADMIN_PASSWORD`).
+- Default admin (if no users yet): `admin@milkyway.com` / `milkyway` (override with `MILKYWAY_ADMIN_EMAIL` / `MILKYWAY_ADMIN_PASSWORD`).
 - Memories page: **Add Memory** / **All Memories** header actions. Each memory has a **name**, **content**, and editable **memory ID** (name ≠ ID). Edit and delete from the list.
 
 ### Python SDK (PyPI-ready)
@@ -109,8 +109,8 @@ uvicorn asgi:app --host 0.0.0.0 --port 5000 --reload
 
 Default login for OAuth consent:
 
-- Email: `admin@milkyway.local`
-- Password: `admin123`
+- Email: `admin@milkyway.com`
+- Password: `milkyway`
   (override with `MILKYWAY_ADMIN_EMAIL` / `MILKYWAY_ADMIN_PASSWORD`)
 
 ---

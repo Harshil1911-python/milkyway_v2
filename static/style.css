@@ -1866,3 +1866,30 @@ a.memory-action-card { text-decoration: none; }
   display: none !important;
 }
 
+
+
+/* Square buttons + transparent→blue top-right primary */
+button, .btn-primary, .btn-secondary, .btn-dark, .btn-cancel, .btn-icon-danger,
+.page-header-actions a, .page-header-actions button, .sidebar-toggle, .sidebar-search-btn,
+.nav-item, input, select, textarea, .chip, .stat-card, .panel, .chart-card,
+.modal, .modal-actions button { border-radius: 0 !important; }
+
+.page-header-actions .btn-primary {
+  background: transparent !important;
+  color: var(--accent) !important;
+  border: 1.5px solid var(--accent) !important;
+  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease !important;
+}
+.page-header-actions .btn-primary:hover,
+.page-header-actions .btn-primary:focus-visible {
+  background: var(--accent) !important; color: #fff !important; border-color: var(--accent) !important;
+}
+.page-header-actions .btn-primary:active {
+  background: var(--accent-hover) !important; border-color: var(--accent-hover) !important; color: #fff !important;
+}
+.panel .btn-primary, .modal .btn-primary, .empty-inline .btn-primary {
+  background: var(--accent) !important; color: #fff !important; border: 1.5px solid var(--accent) !important;
+}
+.panel .btn-primary:hover, .modal .btn-primary:hover, .empty-inline .btn-primary:hover {
+  background: var(--accent-hover) !important; border-color: var(--accent-hover) !important; color: #fff !important;
+}

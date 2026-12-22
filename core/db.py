@@ -212,8 +212,8 @@ def init_app_tables(conn: sqlite3.Connection | None = None):
         row = conn.execute("SELECT COUNT(*) FROM users").fetchone()
         if row[0] == 0:
             from werkzeug.security import generate_password_hash
-            email = os.environ.get("MILKYWAY_ADMIN_EMAIL", "admin@milkyway.local")
-            password = os.environ.get("MILKYWAY_ADMIN_PASSWORD", "admin123")
+            email = os.environ.get("MILKYWAY_ADMIN_EMAIL", "admin@milkyway.com")
+            password = os.environ.get("MILKYWAY_ADMIN_PASSWORD", "milkyway")
             conn.execute(
                 "INSERT INTO users (email, full_name, password, role) VALUES (?,?,?,?)",
                 (email, "Administrator", generate_password_hash(password), "admin"),

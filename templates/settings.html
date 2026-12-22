@@ -5,9 +5,41 @@
 <header class="top-bar">
     <div>
         <h1>Settings</h1>
-        <p class="subtitle">Appearance, data, and preferences</p>
+        <p class="subtitle">Appearance, inference, and data</p>
     </div>
 </header>
+
+{% if message %}
+<div class="panel" style="margin-bottom:16px;border-color:#b7e4c7;background:#f0fdf4;color:#166534;padding:12px 16px;">{{ message }}</div>
+{% endif %}
+{% if error %}
+<div class="panel" style="margin-bottom:16px;border-color:#fecaca;background:#fef2f2;color:#b91c1c;padding:12px 16px;">{{ error }}</div>
+{% endif %}
+
+<div class="panel" style="margin-bottom:16px;">
+    <div class="panel-header"><h3>Inference API</h3></div>
+    <div class="panel-body" style="padding:18px;">
+        <p style="color:var(--text-secondary);margin-bottom:14px;font-size:13.5px;">
+            Used for website import (organize + semantic chunks) and Playground chat with your memories.
+            OpenAI-compatible endpoint.
+        </p>
+        <form method="POST" action="{{ url_for('settings') }}">
+            <div class="form-group" style="margin-bottom:12px;">
+                <label>API base URL</label>
+                <input type="text" name="llm_base_url" value="{{ llm_base_url }}" placeholder="https://api.groq.com/openai/v1" style="width:100%;">
+            </div>
+            <div class="form-group" style="margin-bottom:12px;">
+                <label>Model ID</label>
+                <input type="text" name="llm_model" value="{{ llm_model }}" placeholder="openai/gpt-oss-20b" style="width:100%;">
+            </div>
+            <div class="form-group" style="margin-bottom:14px;">
+                <label>API key {% if has_llm_key %}<span style="color:var(--text-muted);font-weight:500;">(saved — leave blank to keep)</span>{% endif %}</label>
+                <input type="password" name="llm_api_key" placeholder="{% if has_llm_key %}••••••••••••{% else %}Paste API key{% endif %}" style="width:100%;" autocomplete="off">
+            </div>
+            <button type="submit" class="btn-primary">Save inference settings</button>
+        </form>
+    </div>
+</div>
 
 <div class="panel" style="margin-bottom:16px;">
     <div class="panel-header"><h3>Appearance</h3></div>
