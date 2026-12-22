@@ -87,21 +87,24 @@ def get_semantic_rules(db) -> str:
     return load_default_semantic_rules()
 
 
-def call_llm(db, messages, temperature=0.2, max_tokens=4096):
+def call_llm(db, messages, temperature=0.2, max_tokens=4096, model=None, api_key=None, base_url=None):
     import httpx
 
     cfg = llm_settings(db)
-    if not cfg["api_key"]:
-        raise RuntimeError("No API key configured. Add one in Settings.")
-    url = cfg["base_url"] + "/chat/completions"
+    key = (api_key or cfg["api_key"] or "").strip()
+    base = (base_url or cfg["base_url"] or "https://api.groq.com/openai/v1").rstrip("/")
+    mdl = (model or cfg["model"] or "openai/gpt-oss-20b").strip()
+    if not key:
+        raise RuntimeError("No API key configured. Add one in Settings or the Playground menu.")
+    url = base + "/chat/completions"
     payload = {
-        "model": cfg["model"],
+        "model": mdl,
         "messages": messages,
         "temperature": temperature,
         "max_tokens": max_tokens,
     }
     headers = {
-        "Authorization": "Bearer " + cfg["api_key"],
+        "Authorization": "Bearer " + key,
         "Content-Type": "application/json",
     }
     with httpx.Client(timeout=90.0) as client:
@@ -194,20 +197,28 @@ def organize_and_chunk_text(db, title, raw_text, source_url="", multi_url_contex
         organized = text
 
     if not chunks:
-        # Structure-aware fallback: prefer paragraph groups over hard char cuts
-        parts = [p.strip() for p in re.split(r"\n\s*\n", organized) if p.strip()]
-        buf = ""
-        for p in parts:
-            if not buf:
-                buf = p
-            elif len(buf) + 2 + len(p) <= 1200:
-                buf = buf + "\n\n" + p
-            else:
+        try:
+            from core.chunking import semantic_chunks
+            chunks = semantic_chunks(organized)
+        except Exception:
+            parts = [p.strip() for p in re.split(r"\n\s*\n", organized) if p.strip()]
+            buf = ""
+            for p in parts:
+                if not buf:
+                    buf = p
+                elif len(buf) + 2 + len(p) <= 1200:
+                    buf = buf + "\n\n" + p
+                else:
+                    chunks.append(buf)
+                    buf = p
+            if buf:
                 chunks.append(buf)
-                buf = p
-        if buf:
-            chunks.append(buf)
-        if not chunks and organized:
-            chunks = [organized[:1500]]
+            if not chunks and organized:
+                chunks = [organized[:1500]]
+    try:
+        from core.chunking import dedupe_chunks
+        chunks = dedupe_chunks(chunks)
+    except Exception:
+        pass
     chunks = [c[:2500] for c in chunks[:32]]
     return (title or "Imported page").strip(), organized, chunks

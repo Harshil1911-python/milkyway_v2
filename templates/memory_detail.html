@@ -39,15 +39,52 @@
         <tr><th>Hub</th><td>{% if mem.hub_pushed %}Pushed — external AIs can read &amp; use semantic chunks{% else %}Not pushed yet{% endif %}</td></tr>
         <tr><th>Project</th><td>{{ mem.project or '—' }}</td></tr>
         <tr><th>Source</th><td>{{ mem.source_ai or '—' }}</td></tr>
-        <tr><th>Created</th><td>{{ mem.created_at or '—' }}</td></tr>
-        <tr><th>Updated</th><td>{{ mem.updated_at or '—' }}</td></tr>
+        <tr><th>Created</th><td>{{ mem.created_at|format_ddmmyyyy }}</td></tr>
+        <tr><th>Updated</th><td>{{ mem.updated_at|format_ddmmyyyy }}</td></tr>
       </table>
     </div>
   </section>
-  <section class="nsd-panel" style="margin-top:16px;">
-    <div class="nsd-panel-head"><h2>Content</h2></div>
-    <div class="nsd-panel-body" style="padding:18px;white-space:pre-wrap;line-height:1.55;color:var(--text);">{{ mem.content or 'No content' }}</div>
+
+  <section class="nsd-panel" style="margin-top:16px;" id="contentSection">
+    <div class="nsd-panel-head" style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+      <h2 style="margin:0;">Content</h2>
+      <button type="button" class="btn-icon-pen" id="editContentBtn" title="Edit content" aria-label="Edit content">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+      </button>
+    </div>
+    <div class="nsd-panel-body" id="contentView" style="padding:18px;white-space:pre-wrap;line-height:1.55;color:var(--text);">{{ mem.content or 'No content' }}</div>
+    <form method="POST" action="{{ url_for('memory_detail', id=mem.id) }}" id="contentEditForm" class="nsd-panel-body" style="padding:18px;display:none;">
+      <div class="form-group" style="margin-bottom:12px;">
+        <label for="editTitle">Memory name <span style="color:var(--text-muted);font-weight:500;">(max 20)</span></label>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <input id="editTitle" type="text" name="title" required maxlength="20" value="{{ mem.title or '' }}" style="flex:1;">
+          <span class="ns-counter" style="white-space:nowrap;"><span id="editTitleCount">0</span>/20</span>
+        </div>
+      </div>
+      <div class="form-group" style="margin-bottom:14px;">
+        <label for="editContent">Content</label>
+        <textarea id="editContent" name="content" rows="12" style="width:100%;font-family:inherit;line-height:1.5;">{{ mem.content or '' }}</textarea>
+      </div>
+      <div style="display:flex;gap:10px;">
+        <button type="submit" class="btn-primary">Save</button>
+        <button type="button" class="btn-secondary" id="cancelEditBtn">Cancel</button>
+      </div>
+    </form>
   </section>
+
+  {% if chunks %}
+  <section class="nsd-panel" style="margin-top:16px;">
+    <div class="nsd-panel-head"><h2>Semantic chunks ({{ chunks|length }})</h2></div>
+    <div class="nsd-panel-body" style="padding:0;">
+      {% for c in chunks %}
+      <div class="chunk-row">
+        <div class="chunk-num">{{ c.chunk_index }}</div>
+        <div class="chunk-body">{{ c.content }}</div>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
 </div>
 <style>
   .nsd-page { max-width: 960px; margin: 0 auto; padding-bottom: 32px; }
@@ -57,7 +94,7 @@
   .nsd-header h1 { margin: 0 0 8px; font-size: 1.5rem; font-weight: 650; }
   .nsd-meta { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; font-size: 0.875rem; color: var(--text-muted); }
   .nsd-id { font-size: 0.75rem; font-family: ui-monospace, monospace; padding: 3px 8px; background: var(--bg-muted); border: 1px solid var(--border); border-radius: 0; }
-  .nsd-header-actions { display: flex; gap: 10px; }
+  .nsd-header-actions { display: flex; gap: 10px; flex-wrap: wrap; }
   .nsd-header-actions .btn-secondary { border-radius: 0; }
   .nsd-panel { background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 0; }
   .nsd-panel-head { padding: 14px 18px; border-bottom: 1px solid var(--border); }
@@ -65,5 +102,50 @@
   .nsd-table { width: 100%; border-collapse: collapse; }
   .nsd-table th, .nsd-table td { border: 1px solid var(--border); padding: 12px 14px; text-align: left; }
   .nsd-table th { width: 160px; background: var(--bg-muted); font-size: 0.8rem; color: var(--text-secondary); }
+  .btn-icon-pen {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 36px; height: 36px; border: 1px solid var(--border); background: var(--bg-elevated);
+    color: var(--text-secondary); cursor: pointer; border-radius: 0;
+  }
+  .btn-icon-pen:hover { color: var(--accent); border-color: var(--accent); }
+  .chunk-row { display: flex; gap: 14px; padding: 14px 18px; border-bottom: 1px solid var(--border); }
+  .chunk-row:last-child { border-bottom: none; }
+  .chunk-num {
+    flex: 0 0 36px; height: 36px; display: flex; align-items: center; justify-content: center;
+    font-weight: 700; font-size: 0.85rem; background: var(--bg-muted); border: 1px solid var(--border);
+  }
+  .chunk-body { flex: 1; white-space: pre-wrap; line-height: 1.55; font-size: 0.9rem; color: var(--text); }
 </style>
+<script>
+(function () {
+  var btn = document.getElementById('editContentBtn');
+  var view = document.getElementById('contentView');
+  var form = document.getElementById('contentEditForm');
+  var cancel = document.getElementById('cancelEditBtn');
+  var titleEl = document.getElementById('editTitle');
+  var countEl = document.getElementById('editTitleCount');
+  function syncCount() {
+    if (titleEl && countEl) countEl.textContent = (titleEl.value || '').length;
+  }
+  if (titleEl) {
+    titleEl.addEventListener('input', syncCount);
+    syncCount();
+  }
+  if (btn && view && form) {
+    btn.addEventListener('click', function () {
+      view.style.display = 'none';
+      form.style.display = 'block';
+      btn.style.display = 'none';
+      if (titleEl) titleEl.focus();
+    });
+  }
+  if (cancel && view && form && btn) {
+    cancel.addEventListener('click', function () {
+      form.style.display = 'none';
+      view.style.display = 'block';
+      btn.style.display = '';
+    });
+  }
+})();
+</script>
 {% endblock %}

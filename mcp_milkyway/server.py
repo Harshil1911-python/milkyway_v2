@@ -87,16 +87,19 @@ def _log(action: str, details: str):
         pass
 
 
-def _semantic_chunks(text: str, max_chars: int = 400) -> list:
-    """Split content into semantic chunks (paragraphs → sentences → size).
-    Used automatically when an AI saves a memory via MCP.
-    """
+def _semantic_chunks(text: str, max_chars: int = 900) -> list:
+    """Structure-aware semantic chunks with dedupe. Indices stored 1-based elsewhere."""
+    try:
+        from core.chunking import semantic_chunks
+        return semantic_chunks(text or "")
+    except Exception:
+        pass
     text = (text or "").strip()
     if not text:
         return []
+    import re
     parts = [p.strip() for p in text.replace("\r\n", "\n").split("\n\n") if p.strip()]
     if len(parts) <= 1:
-        import re
         parts = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text) if s.strip()]
     chunks = []
     buf = ""
@@ -108,9 +111,6 @@ def _semantic_chunks(text: str, max_chars: int = 400) -> list:
         else:
             chunks.append(buf)
             buf = part
-        while len(buf) > max_chars * 2:
-            chunks.append(buf[:max_chars])
-            buf = buf[max_chars:].lstrip()
     if buf:
         chunks.append(buf)
     return chunks or [text]
@@ -140,7 +140,7 @@ def save_memory(
             (title, content, source_ai, project, namespace),
         )
         mem_id = cur.lastrowid
-        for i, chunk in enumerate(chunks):
+        for i, chunk in enumerate(chunks, start=1):
             conn.execute(
                 "INSERT INTO memory_chunks (memory_id, chunk_index, content) VALUES (?,?,?)",
                 (mem_id, i, chunk),
@@ -438,7 +438,7 @@ def rechunk_memory(memory_id: int) -> dict:
             return {"ok": False, "error": f"Memory {mid} not found"}
         chunks = _semantic_chunks(row["content"] or "")
         conn.execute("DELETE FROM memory_chunks WHERE memory_id = ?", (mid,))
-        for i, text in enumerate(chunks):
+        for i, text in enumerate(chunks, start=1):
             conn.execute(
                 "INSERT INTO memory_chunks (memory_id, chunk_index, content) VALUES (?,?,?)",
                 (mid, i, text),
@@ -459,7 +459,7 @@ def rechunk_memory(memory_id: int) -> dict:
         "id": mid,
         "title": row["title"],
         "chunks_created": len(chunks),
-        "chunks": [{"chunk_index": i, "content": t} for i, t in enumerate(chunks)],
+        "chunks": [{"chunk_index": i, "content": t} for i, t in enumerate(chunks, start=1)],
         "message": f"Semantic-chunked '{row['title']}' into {len(chunks)} chunk(s) and marked on Hub.",
     }
 

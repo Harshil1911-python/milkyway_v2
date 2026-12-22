@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Login slides admin | Milkyway</title>
+  <title>Admin | Milkyway</title>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -87,8 +87,8 @@
   <div class="wrap">
     {% if not admin_ok %}
     <div class="login-box card">
-      <h1>Slides admin</h1>
-      <p class="sub">Enter admin password to manage login carousel images.</p>
+      <h1>Admin</h1>
+      <p class="sub">Enter admin password to manage slides and semantic chunking rules.</p>
       {% if error %}<div class="msg err">{{ error }}</div>{% endif %}
       <form method="POST" action="{{ url_for('admin_slides') }}">
         <input type="hidden" name="action" value="login">
@@ -100,8 +100,8 @@
     {% else %}
     <div class="top">
       <div>
-        <h1>Login slides</h1>
-        <p class="sub">Upload or delete slides 1–4 shown on the sign-in page.</p>
+        <h1>Admin</h1>
+        <p class="sub">Login slides and semantic chunking rules (admin only).</p>
       </div>
       <div class="row">
         <a href="{{ url_for('login') }}">View login</a>
@@ -137,6 +137,24 @@
         {% endif %}
       </div>
       {% endfor %}
+    </div>
+
+    <div class="card" style="margin-top:8px;">
+      <h2>Semantic chunking rules</h2>
+      <p class="sub" style="margin-bottom:12px;">
+        These instructions are sent to the AI when organizing imports and creating chunks.
+        Defaults come from <code>docs/semanticchunking/RULES.md</code>.
+        {% if semantic_rules_custom %}<strong style="color:#166534;">Custom override active.</strong>{% else %}<span style="color:#5b5670;">Using documentation defaults.</span>{% endif %}
+      </p>
+      <form method="POST" action="{{ url_for('admin_slides') }}">
+        <input type="hidden" name="action" value="save_rules">
+        <textarea name="semantic_chunking_rules" rows="16" style="width:100%;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;line-height:1.45;padding:12px;border:1px solid #ebe7f2;margin-bottom:12px;">{{ semantic_rules }}</textarea>
+        <div class="row">
+          <button class="btn-primary" type="submit">Save rules</button>
+          <button class="btn-dark" type="submit" name="reset_rules" value="1"
+                  onclick="return confirm('Reset to docs/semanticchunking/RULES.md defaults?');">Reset to defaults</button>
+        </div>
+      </form>
     </div>
     {% endif %}
   </div>

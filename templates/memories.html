@@ -93,7 +93,10 @@
     <div class="nsw-body">
       <div class="nsw-field">
         <label for="mwTitle">Memory name <span class="nsw-req">*</span></label>
-        <input id="mwTitle" type="text" name="title" required maxlength="20" placeholder="Enter Memory Name" autocomplete="off">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <input id="mwTitle" type="text" name="title" required maxlength="20" placeholder="Enter Memory Name" autocomplete="off" style="flex:1;">
+          <span class="nsw-count" style="white-space:nowrap;"><span id="mwTitleCount">0</span>/20</span>
+        </div>
         <p class="nsw-error" id="mwTitleError" hidden>Name is required</p>
       </div>
       <div class="nsw-field">
@@ -240,6 +243,13 @@
   var wiz = document.getElementById('memWizard');
   var form = document.getElementById('memWizardForm');
   var titleEl = document.getElementById('mwTitle');
+  var titleCount = document.getElementById('mwTitleCount');
+  if (titleEl && titleCount) {
+    function syncTitleCount() { titleCount.textContent = (titleEl.value || '').length; }
+    titleEl.addEventListener('input', syncTitleCount);
+    syncTitleCount();
+  }
+
   var idEl = document.getElementById('mwId');
   var contentEl = document.getElementById('mwContent');
   var nsEl = document.getElementById('mwNamespace');

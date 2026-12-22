@@ -96,11 +96,15 @@ Complete OAuth when prompted.
 
 ## Local development
 
+Local runs disable browser caching for HTML/CSS/JS so code changes appear on a normal refresh
+(no redeploy needed). Use `--reload` so Python/template edits restart the server.
+
 ```bash
 pip install -r requirements.txt
 export PUBLIC_BASE_URL=http://127.0.0.1:5000
 export SECRET_KEY=dev-secret
 uvicorn asgi:app --host 0.0.0.0 --port 5000 --reload
+# or: python app.py
 ```
 
 - Dashboard: http://127.0.0.1:5000

@@ -258,7 +258,7 @@
       if (!url || url.indexOf('/api/') === 0) return;
       if (_prefetchCache[url] || _prefetchInflight[url]) return;
       _prefetchInflight[url] = true;
-      fetch(url, { headers: { 'X-Requested-With': 'MilkywaySPA' }, credentials: 'same-origin' })
+      fetch(url, { headers: { 'X-Requested-With': 'MilkywaySPA' }, credentials: 'same-origin', cache: 'no-store' })
         .then(function (r) {
           if (!r.ok) throw new Error('prefetch failed');
           return r.text();
@@ -285,7 +285,7 @@
     var cached = _prefetchCache[url];
     var fetchPromise = cached
       ? Promise.resolve(cached)
-      : fetch(url, { headers: { 'X-Requested-With': 'MilkywaySPA' }, credentials: 'same-origin' })
+      : fetch(url, { headers: { 'X-Requested-With': 'MilkywaySPA' }, credentials: 'same-origin', cache: 'no-store' })
           .then(function (r) {
             if (!r.ok) throw new Error('nav failed');
             return r.text();
@@ -317,6 +317,8 @@
             a.classList.toggle('active', active);
           });
           if (push) history.pushState({ spa: true }, '', url);
+          // Don't keep a long-lived HTML snapshot (local template edits must appear)
+          try { delete _prefetchCache[url]; } catch (e) {}
           initPageScripts();
           window.scrollTo(0, 0);
         } else {
@@ -332,6 +334,11 @@
   }
 
   function initSpaLinks() {
+    // Local/dev: data-spa="0" → normal full page loads so template edits always show
+    var spaOn = (document.documentElement.getAttribute('data-spa') || '1') !== '0';
+    if (!spaOn) {
+      return;
+    }
     document.addEventListener('click', function (e) {
       var a = e.target.closest && e.target.closest('a[href]');
       if (!a) return;

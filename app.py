@@ -49,6 +49,28 @@ def time_ago(value):
     except Exception:
         return str(value) if value else '—'
 
+
+def format_ddmmyyyy(value):
+    """Format timestamps as dd/mm/yyyy (optional time if present)."""
+    if not value:
+        return '—'
+    s = str(value).strip()
+    # already dd/mm/yyyy
+    if len(s) >= 10 and s[2] == '/' and s[5] == '/':
+        return s[:16] if len(s) >= 16 else s[:10]
+    # ISO-like: 2026-12-22 12:00:00 or 2026-12-22T12:00:00
+    try:
+        date_part = s[:10]
+        if len(date_part) == 10 and date_part[4] == '-' and date_part[7] == '-':
+            y, m, d = date_part.split('-')
+            out = f'{d}/{m}/{y}'
+            if len(s) >= 16 and s[10] in (' ', 'T'):
+                out += ' ' + s[11:16]
+            return out
+    except Exception:
+        pass
+    return s
+
 app = Flask(__name__)
 app.secret_key = os.environ.get('SECRET_KEY', 'milkyway-secret-key-change-in-production')
 app.config['DATABASE'] = __import__('core.db', fromlist=['get_db_path']).get_db_path()
@@ -58,6 +80,16 @@ app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 from datetime import timedelta
 app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(days=90)
 app.config['SESSION_REFRESH_EACH_REQUEST'] = True
+# Local changes must show immediately (templates + static without hard-refresh)
+_IS_PROD = bool(
+    os.environ.get('RENDER')
+    or os.environ.get('RENDER_EXTERNAL_URL')
+    or os.environ.get('MILKYWAY_PROD') == '1'
+)
+app.config['TEMPLATES_AUTO_RELOAD'] = True
+app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 0 if not _IS_PROD else 3600
+app.jinja_env.auto_reload = True
+app.debug = (not _IS_PROD) or (os.environ.get('FLASK_DEBUG') == '1')
 # Only enable Secure cookies on HTTPS (never force on local http://)
 if os.environ.get('SESSION_COOKIE_SECURE') == '1' and (
     os.environ.get('RENDER') or os.environ.get('RENDER_EXTERNAL_URL') or
@@ -65,6 +97,7 @@ if os.environ.get('SESSION_COOKIE_SECURE') == '1' and (
 ):
     app.config['SESSION_COOKIE_SECURE'] = True
 app.jinja_env.filters['time_ago'] = time_ago
+app.jinja_env.filters['format_ddmmyyyy'] = format_ddmmyyyy
 
 # Ensure schema (including users) exists for dashboard + auth
 try:
@@ -129,23 +162,77 @@ def close_connection(exception):
         db.close()
 
 
+def _running_prod() -> bool:
+    return bool(
+        os.environ.get('RENDER')
+        or os.environ.get('RENDER_EXTERNAL_URL')
+        or os.environ.get('MILKYWAY_PROD') == '1'
+    )
+
+
 @app.after_request
 def add_cache_headers(response):
-    """Fast static assets + no-store for dynamic HTML (SPA + forms stay fresh)."""
+    """Local/dev: never cache (no ETag/304). Prod: short-cache CSS/JS, long-cache images."""
     path = request.path or ''
     ct = (response.content_type or '')
+    is_prod = _running_prod()
+
+    def _no_store(resp):
+        resp.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0, private'
+        resp.headers['Pragma'] = 'no-cache'
+        resp.headers['Expires'] = '0'
+        # Prevent conditional 304 responses that hide local edits
+        try:
+            resp.set_etag(None)  # type: ignore
+        except Exception:
+            pass
+        resp.headers.pop('ETag', None)
+        resp.headers.pop('Last-Modified', None)
+        return resp
+
+    if not is_prod:
+        return _no_store(response)
+
     if path.startswith('/static/'):
-        # Long cache for hashed-looking assets; short for CSS/JS that change often
         if path.endswith(('.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.ico', '.woff2', '.woff')):
             response.headers['Cache-Control'] = 'public, max-age=604800, immutable'
         else:
-            response.headers['Cache-Control'] = 'public, max-age=3600'
+            response.headers['Cache-Control'] = 'public, max-age=60, must-revalidate'
         return response
     if 'text/html' in ct or path.startswith('/namespaces') or path.startswith('/memories'):
-        response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
-        response.headers['Pragma'] = 'no-cache'
-        response.headers['Expires'] = '0'
+        return _no_store(response)
     return response
+
+
+@app.context_processor
+def inject_asset_version():
+    """Cache-bust static CSS/JS; expose is_prod so local disables SPA soft-nav."""
+    import time
+    from pathlib import Path as _P
+
+    is_prod = _running_prod()
+
+    def asset_v(filename):
+        try:
+            fp = _P(app.root_path) / 'static' / filename
+            if fp.is_file():
+                # mtime + process start so every server restart busts cache too
+                return '%s-%s' % (int(fp.stat().st_mtime), int(getattr(app, '_started_at', time.time())))
+        except Exception:
+            pass
+        return str(int(time.time()))
+
+    return {
+        'asset_v': asset_v,
+        'is_prod': is_prod,
+        'spa_enabled': is_prod,  # full page loads locally = always fresh templates
+        'app_build': getattr(app, '_started_at', int(time.time())),
+    }
+
+
+# stamp process start for asset cache-bust
+import time as _time_mod
+app._started_at = int(_time_mod.time())
 
 def log_activity(action, details):
     db = get_db()
@@ -421,6 +508,23 @@ def admin_slides():
         elif action == 'logout':
             session.pop('slides_admin_ok', None)
             admin_ok = False
+        elif action == 'save_rules':
+            if not admin_ok:
+                error = 'Admin login required.'
+            else:
+                from core.llm_memory import set_setting
+                db = get_db()
+                if request.form.get('reset_rules') == '1':
+                    set_setting(db, 'semantic_chunking_rules', '')
+                    message = 'Semantic chunking rules reset to documentation defaults.'
+                else:
+                    rules = (request.form.get('semantic_chunking_rules') or '').strip()
+                    set_setting(db, 'semantic_chunking_rules', rules)
+                    message = 'Semantic chunking rules saved.'
+                try:
+                    log_activity('Admin', 'Updated semantic chunking rules')
+                except Exception:
+                    pass
         elif not admin_ok:
             error = 'Admin login required.'
         elif action == 'upload':
@@ -464,12 +568,26 @@ def admin_slides():
     # version map for cache-bust in template
     versions = _slide_versions()
     slides_display = {i: versions[i] for i in range(1, 5) if versions[i]}
+    semantic_rules = ''
+    semantic_rules_custom = False
+    if admin_ok:
+        try:
+            from core.llm_memory import get_semantic_rules, get_setting
+            db = get_db()
+            override = (get_setting(db, 'semantic_chunking_rules') or '').strip()
+            semantic_rules_custom = bool(override)
+            semantic_rules = get_semantic_rules(db)
+        except Exception as e:
+            print('[milkyway] admin rules load:', e)
+            semantic_rules = ''
     return render_template(
         'admin_slides.html',
         admin_ok=admin_ok,
         slides=slides_display,
         message=message,
         error=error,
+        semantic_rules=semantic_rules,
+        semantic_rules_custom=semantic_rules_custom,
     )
 
 
@@ -895,12 +1013,42 @@ def edit_memory(id):
     return redirect(url_for('memories', view='all'))
 
 
-@app.route('/memories/<int:id>')
+@app.route('/memories/<int:id>', methods=['GET', 'POST'])
 @login_required
 def memory_detail(id):
     db = get_db()
     user = get_current_user()
     uid = user['id'] if user else None
+    if request.method == 'POST':
+        # Inline edit from detail page
+        title = (request.form.get('title') or request.form.get('name') or '').strip()
+        content = (request.form.get('content') or '').strip()
+        if not title:
+            flash('Memory name is required', 'error')
+            return redirect(url_for('memory_detail', id=id))
+        if len(title) > 20:
+            flash('Memory name must be 20 characters or fewer.', 'error')
+            return redirect(url_for('memory_detail', id=id))
+        if uid is not None:
+            mem = db.execute(
+                'SELECT * FROM memories WHERE id = ? AND (user_id = ? OR user_id IS NULL)',
+                (id, uid),
+            ).fetchone()
+        else:
+            mem = db.execute('SELECT * FROM memories WHERE id = ?', (id,)).fetchone()
+        if not mem:
+            flash('Memory not found', 'error')
+            return redirect(url_for('memories'))
+        try:
+            db.execute(
+                'UPDATE memories SET title=?, content=?, updated_at=CURRENT_TIMESTAMP WHERE id=?',
+                (title, content, id),
+            )
+            db.commit()
+            flash('Memory updated', 'success')
+        except Exception as e:
+            flash(f'Could not update: {e}', 'error')
+        return redirect(url_for('memory_detail', id=id))
     if uid is not None:
         mem = db.execute('SELECT * FROM memories WHERE id = ? AND (user_id = ? OR user_id IS NULL)', (id, uid)).fetchone()
     else:
@@ -908,7 +1056,18 @@ def memory_detail(id):
     if not mem:
         flash('Memory not found', 'error')
         return redirect(url_for('memories'))
-    return render_template('memory_detail.html', mem=dict(mem))
+    chunks = []
+    try:
+        chunks = [
+            dict(r)
+            for r in db.execute(
+                'SELECT chunk_index, content FROM memory_chunks WHERE memory_id = ? ORDER BY chunk_index',
+                (id,),
+            ).fetchall()
+        ]
+    except Exception:
+        chunks = []
+    return render_template('memory_detail.html', mem=dict(mem), chunks=chunks)
 
 
 @app.route('/memories/delete/<int:id>')
@@ -948,37 +1107,23 @@ def push_memory_to_hub(id):
         flash('Memory not found', 'error')
         return redirect(url_for('memories'))
     content = (mem['content'] or '') if mem else ''
-    # semantic chunks (same logic as MCP)
-    text = (content or '').strip()
-    parts = [p.strip() for p in text.replace('\r\n', '\n').split('\n\n') if p.strip()] if text else []
-    if text and len(parts) <= 1:
-        import re
-        parts = [s.strip() for s in re.split(r'(?<=[.!?])\s+', text) if s.strip()]
-    chunks = []
-    buf = ''
-    max_chars = 400
-    for part in parts:
-        if not buf:
-            buf = part
-        elif len(buf) + 1 + len(part) <= max_chars:
-            buf = buf + ' ' + part
-        else:
-            chunks.append(buf)
-            buf = part
-        while len(buf) > max_chars * 2:
-            chunks.append(buf[:max_chars])
-            buf = buf[max_chars:].lstrip()
-    if buf:
-        chunks.append(buf)
-    if not chunks and text:
-        chunks = [text]
+    title = (mem['title'] or '') if mem else ''
+    # Semantic chunks: LLM when configured, else structure-aware + dedupe (1-based index)
+    try:
+        from core.chunking import chunk_memory_content
+        chunks = chunk_memory_content(db, title, content, prefer_llm=True)
+    except Exception as e:
+        print('[milkyway] chunk_memory_content failed:', e)
+        chunks = [content] if content else []
+    if not chunks and content:
+        chunks = [content]
     try:
         db.execute(
             'UPDATE memories SET hub_pushed = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
             (id,),
         )
         db.execute('DELETE FROM memory_chunks WHERE memory_id = ?', (id,))
-        for i, chunk in enumerate(chunks):
+        for i, chunk in enumerate(chunks, start=1):
             db.execute(
                 'INSERT INTO memory_chunks (memory_id, chunk_index, content) VALUES (?,?,?)',
                 (id, i, chunk),
@@ -988,19 +1133,19 @@ def push_memory_to_hub(id):
         # ensure memory_chunks table exists
         try:
             db.execute(
-                '''CREATE TABLE IF NOT EXISTS memory_chunks (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    memory_id INTEGER NOT NULL,
-                    chunk_index INTEGER NOT NULL,
-                    content TEXT NOT NULL,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )'''
+                "CREATE TABLE IF NOT EXISTS memory_chunks ("
+                " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                " memory_id INTEGER NOT NULL,"
+                " chunk_index INTEGER NOT NULL,"
+                " content TEXT NOT NULL,"
+                " created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP"
+                ")"
             )
             db.execute(
                 'UPDATE memories SET hub_pushed = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
                 (id,),
             )
-            for i, chunk in enumerate(chunks):
+            for i, chunk in enumerate(chunks, start=1):
                 db.execute(
                     'INSERT INTO memory_chunks (memory_id, chunk_index, content) VALUES (?,?,?)',
                     (id, i, chunk),
@@ -1284,11 +1429,16 @@ def playground():
             namespaces = db.execute('SELECT * FROM namespaces ORDER BY name').fetchall()
     except Exception:
         namespaces = []
+    from core.llm_memory import llm_settings
+    cfg = llm_settings(db)
     return render_template(
         'playground.html',
         total_memories=total_memories,
         recent_memories=recent_memories,
         namespaces=namespaces,
+        llm_base_url=cfg.get('base_url') or 'https://api.groq.com/openai/v1',
+        llm_model=cfg.get('model') or 'openai/gpt-oss-20b',
+        has_llm_key=bool(cfg.get('api_key')),
     )
 
 # ---------- NAMESPACES ----------
@@ -1783,56 +1933,33 @@ def privacy():
 @app.route('/settings', methods=['GET', 'POST'])
 @login_required
 def settings():
-    from core.llm_memory import (
-        set_setting, llm_settings, get_setting,
-        get_semantic_rules, load_default_semantic_rules,
-    )
+    from core.llm_memory import set_setting, llm_settings
     message = None
     error = None
     db = get_db()
     if request.method == 'POST':
-        form_kind = (request.form.get('form_kind') or 'inference').strip()
-        if form_kind == 'semantic_rules':
-            rules = request.form.get('semantic_chunking_rules')
-            if rules is None:
-                rules = ''
-            rules = rules.strip()
-            if request.form.get('reset_rules') == '1':
-                set_setting(db, 'semantic_chunking_rules', '')
-                message = 'Semantic chunking rules reset to documentation defaults.'
-            else:
-                set_setting(db, 'semantic_chunking_rules', rules)
-                message = 'Semantic chunking rules saved. They will be used on the next import / push-to-hub.'
-            try:
-                log_activity('Settings', 'Updated semantic chunking rules')
-            except Exception:
-                pass
-        else:
-            api_key = (request.form.get('llm_api_key') or '').strip()
-            base_url = (request.form.get('llm_base_url') or '').strip() or 'https://api.groq.com/openai/v1'
-            model = (request.form.get('llm_model') or '').strip() or 'openai/gpt-oss-20b'
-            if api_key:
-                set_setting(db, 'llm_api_key', api_key)
-            set_setting(db, 'llm_base_url', base_url.rstrip('/'))
-            set_setting(db, 'llm_model', model)
-            message = 'Inference settings saved.'
-            try:
-                log_activity('Settings', 'Updated LLM inference settings')
-            except Exception:
-                pass
+        api_key = (request.form.get('llm_api_key') or '').strip()
+        base_url = (request.form.get('llm_base_url') or '').strip() or 'https://api.groq.com/openai/v1'
+        model = (request.form.get('llm_model') or '').strip() or 'openai/gpt-oss-20b'
+        if api_key:
+            set_setting(db, 'llm_api_key', api_key)
+        set_setting(db, 'llm_base_url', base_url.rstrip('/'))
+        set_setting(db, 'llm_model', model)
+        message = 'Inference settings saved. Playground will use the same API.'
+        try:
+            log_activity('Settings', 'Updated LLM inference settings')
+        except Exception:
+            pass
     cfg = llm_settings(db)
-    override = (get_setting(db, 'semantic_chunking_rules') or '').strip()
-    active_rules = get_semantic_rules(db)
     return render_template(
         'settings.html',
         llm_base_url=cfg.get('base_url') or 'https://api.groq.com/openai/v1',
         llm_model=cfg.get('model') or 'openai/gpt-oss-20b',
         has_llm_key=bool(cfg.get('api_key')),
-        semantic_rules=active_rules,
-        semantic_rules_custom=bool(override),
         message=message,
         error=error,
     )
+
 
 # ---------- GLOBAL SEARCH ----------
 @app.route('/search')
@@ -2091,11 +2218,23 @@ def api_playground_chat():
         system += '\n\nMemory context:\n' + '\n'.join(context_bits)
     try:
         db = get_db()
-        reply = call_llm(db, [
-            {'role': 'system', 'content': system},
-            {'role': 'user', 'content': message},
-        ], temperature=0.3, max_tokens=2048)
-        return {'ok': True, 'reply': reply, 'model': llm_settings(db)['model'], 'memories_used': len(context_bits)}
+        ov_model = (data.get('model') or '').strip() or None
+        ov_key = (data.get('api_key') or '').strip() or None
+        ov_base = (data.get('base_url') or '').strip() or None
+        reply = call_llm(
+            db,
+            [
+                {'role': 'system', 'content': system},
+                {'role': 'user', 'content': message},
+            ],
+            temperature=0.3,
+            max_tokens=2048,
+            model=ov_model,
+            api_key=ov_key,
+            base_url=ov_base,
+        )
+        used_model = ov_model or llm_settings(db)['model']
+        return {'ok': True, 'reply': reply, 'model': used_model, 'memories_used': len(context_bits)}
     except Exception as e:
         return {'ok': False, 'error': str(e)[:300]}, 400
 
@@ -2150,8 +2289,29 @@ def api_charts():
         conn.close()
 
 
+@app.route('/api/build')
+def api_build():
+    """Debug: confirm which code the local server is running."""
+    import time
+    from pathlib import Path as _P
+    root = _P(app.root_path)
+    files = {}
+    for rel in ('templates/playground.html', 'templates/memory_detail.html', 'static/app.js', 'core/chunking.py'):
+        fp = root / rel
+        files[rel] = int(fp.stat().st_mtime) if fp.is_file() else None
+    return {
+        'ok': True,
+        'is_prod': _running_prod(),
+        'spa_enabled': _running_prod(),
+        'started_at': getattr(app, '_started_at', None),
+        'root': str(root),
+        'files_mtime': files,
+    }
+
+
 @app.route('/api/health')
 def api_health():
+
     from core.db import connect, init_app_tables, get_db_path
     init_app_tables()
     conn = connect()

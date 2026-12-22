@@ -44,35 +44,6 @@
 
 
 <div class="panel" style="margin-bottom:16px;">
-    <div class="panel-header"><h3>Semantic Chunking Rules</h3></div>
-    <div class="panel-body" style="padding:18px;">
-        <p style="color:var(--text-secondary);margin-bottom:14px;font-size:13.5px;">
-            Instructions given to the AI when organizing imports and creating semantic chunks
-            (single page or multi-URL). Defaults live in <code>docs/semanticchunking/RULES.md</code>.
-            {% if semantic_rules_custom %}
-            <span style="color:#166534;font-weight:600;">Custom override is active.</span>
-            {% else %}
-            <span style="color:var(--text-muted);">Using documentation defaults.</span>
-            {% endif %}
-        </p>
-        <form method="POST" action="{{ url_for('settings') }}">
-            <input type="hidden" name="form_kind" value="semantic_rules">
-            <div class="form-group" style="margin-bottom:12px;">
-                <label>Active rules (editable)</label>
-                <textarea name="semantic_chunking_rules" rows="18" style="width:100%;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;line-height:1.45;">{{ semantic_rules }}</textarea>
-            </div>
-            <div style="display:flex;gap:10px;flex-wrap:wrap;">
-                <button type="submit" class="btn-primary">Save chunking rules</button>
-                <button type="submit" name="reset_rules" value="1" class="btn-secondary"
-                        onclick="return confirm('Reset to documentation defaults from docs/semanticchunking/RULES.md?');">
-                    Reset to defaults
-                </button>
-            </div>
-        </form>
-    </div>
-</div>
-
-<div class="panel" style="margin-bottom:16px;">
     <div class="panel-header"><h3>Appearance</h3></div>
     <div class="panel-body" style="padding:18px;">
         <p style="color:var(--text-secondary);margin-bottom:12px;font-size:13.5px;">Choose light or dark mode. Saved on this device.</p>
