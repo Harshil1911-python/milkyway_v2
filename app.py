@@ -130,10 +130,18 @@ def close_connection(exception):
 
 
 @app.after_request
-def add_no_cache_headers(response):
-    """Prevent stale HTML/list pages after create (avoids empty lists until hard refresh)."""
+def add_cache_headers(response):
+    """Fast static assets + no-store for dynamic HTML (SPA + forms stay fresh)."""
+    path = request.path or ''
     ct = (response.content_type or '')
-    if 'text/html' in ct or request.path.startswith('/namespaces') or request.path.startswith('/memories'):
+    if path.startswith('/static/'):
+        # Long cache for hashed-looking assets; short for CSS/JS that change often
+        if path.endswith(('.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.ico', '.woff2', '.woff')):
+            response.headers['Cache-Control'] = 'public, max-age=604800, immutable'
+        else:
+            response.headers['Cache-Control'] = 'public, max-age=3600'
+        return response
+    if 'text/html' in ct or path.startswith('/namespaces') or path.startswith('/memories'):
         response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
         response.headers['Pragma'] = 'no-cache'
         response.headers['Expires'] = '0'
@@ -775,6 +783,9 @@ def add_memory():
     if not title:
         flash('Memory name is required', 'error')
         return redirect(url_for('memories', view='add'))
+    if len(title) > 20:
+        flash('Memory name must be 20 characters or fewer.', 'error')
+        return redirect(url_for('memories', view='add'))
     if title.lower() == memory_id.lower():
         flash('Memory name and memory ID cannot be the same.', 'error')
         return redirect(url_for('memories', view='add'))
@@ -837,6 +848,9 @@ def edit_memory(id):
     memory_id = (request.form.get('memory_id') or '').strip()
     if not title:
         flash('Memory name is required', 'error')
+        return redirect(url_for('memories', edit=id))
+    if len(title) > 20:
+        flash('Memory name must be 20 characters or fewer.', 'error')
         return redirect(url_for('memories', edit=id))
     if memory_id and title.lower() == memory_id.lower():
         flash('Memory name and memory ID cannot be the same.', 'error')
@@ -1501,6 +1515,9 @@ def edit_namespace(id):
         if not name:
             flash('Name is required', 'error')
             return redirect(url_for('edit_namespace', id=id))
+        if len(name) > 20:
+            flash('Namespace name must be 20 characters or fewer.', 'error')
+            return redirect(url_for('edit_namespace', id=id))
         old_name = ns.get('name')
         clash = db.execute(
             "SELECT id FROM namespaces WHERE id != ? AND lower(name)=lower(?) AND (user_id = ? OR user_id IS NULL)",
@@ -1619,6 +1636,9 @@ def add_namespace():
         namespace_id = default_namespace_id
     if not name:
         flash('Namespace name is required', 'error')
+        return redirect(url_for('add_namespace'))
+    if len(name) > 20:
+        flash('Namespace name must be 20 characters or fewer.', 'error')
         return redirect(url_for('add_namespace'))
     clash = db.execute(
         "SELECT id FROM namespaces WHERE (lower(name)=lower(?) OR lower(COALESCE(namespace_id,''))=lower(?)) AND (user_id = ? OR user_id IS NULL)",
@@ -1763,29 +1783,53 @@ def privacy():
 @app.route('/settings', methods=['GET', 'POST'])
 @login_required
 def settings():
-    from core.llm_memory import set_setting, llm_settings
+    from core.llm_memory import (
+        set_setting, llm_settings, get_setting,
+        get_semantic_rules, load_default_semantic_rules,
+    )
     message = None
     error = None
     db = get_db()
     if request.method == 'POST':
-        api_key = (request.form.get('llm_api_key') or '').strip()
-        base_url = (request.form.get('llm_base_url') or '').strip() or 'https://api.groq.com/openai/v1'
-        model = (request.form.get('llm_model') or '').strip() or 'openai/gpt-oss-20b'
-        if api_key:
-            set_setting(db, 'llm_api_key', api_key)
-        set_setting(db, 'llm_base_url', base_url.rstrip('/'))
-        set_setting(db, 'llm_model', model)
-        message = 'Inference settings saved.'
-        try:
-            log_activity('Settings', 'Updated LLM inference settings')
-        except Exception:
-            pass
+        form_kind = (request.form.get('form_kind') or 'inference').strip()
+        if form_kind == 'semantic_rules':
+            rules = request.form.get('semantic_chunking_rules')
+            if rules is None:
+                rules = ''
+            rules = rules.strip()
+            if request.form.get('reset_rules') == '1':
+                set_setting(db, 'semantic_chunking_rules', '')
+                message = 'Semantic chunking rules reset to documentation defaults.'
+            else:
+                set_setting(db, 'semantic_chunking_rules', rules)
+                message = 'Semantic chunking rules saved. They will be used on the next import / push-to-hub.'
+            try:
+                log_activity('Settings', 'Updated semantic chunking rules')
+            except Exception:
+                pass
+        else:
+            api_key = (request.form.get('llm_api_key') or '').strip()
+            base_url = (request.form.get('llm_base_url') or '').strip() or 'https://api.groq.com/openai/v1'
+            model = (request.form.get('llm_model') or '').strip() or 'openai/gpt-oss-20b'
+            if api_key:
+                set_setting(db, 'llm_api_key', api_key)
+            set_setting(db, 'llm_base_url', base_url.rstrip('/'))
+            set_setting(db, 'llm_model', model)
+            message = 'Inference settings saved.'
+            try:
+                log_activity('Settings', 'Updated LLM inference settings')
+            except Exception:
+                pass
     cfg = llm_settings(db)
+    override = (get_setting(db, 'semantic_chunking_rules') or '').strip()
+    active_rules = get_semantic_rules(db)
     return render_template(
         'settings.html',
         llm_base_url=cfg.get('base_url') or 'https://api.groq.com/openai/v1',
         llm_model=cfg.get('model') or 'openai/gpt-oss-20b',
         has_llm_key=bool(cfg.get('api_key')),
+        semantic_rules=active_rules,
+        semantic_rules_custom=bool(override),
         message=message,
         error=error,
     )

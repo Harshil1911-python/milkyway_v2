@@ -1,7 +1,26 @@
 """LLM helpers: settings, organize/chunk, chat with memories."""
 from __future__ import annotations
 
+import os
 import re
+from pathlib import Path
+
+# Max length for memory name / namespace name (enforced in app + UI)
+NAME_MAX_LEN = 20
+
+_DEFAULT_RULES_PATH = Path(__file__).resolve().parent.parent / "docs" / "semanticchunking" / "RULES.md"
+
+_FALLBACK_RULES = """
+Intelligent Semantic Chunking rules (summary):
+- Split by meaning, not by character/word/token limits.
+- One primary subject per chunk; keep related sentences, Q&A pairs, and table rows together.
+- Ideal size 100–300 words (up to 500 for complex explanations); completeness > size.
+- Deduplicate exact and paraphrased repeats; preserve unique details and mark conflicts.
+- Every chunk must be independently understandable (expand pronouns with entity names).
+- Preserve entity relationships, source facts only — never invent information.
+- Multi-URL: process each URL independently first; classify same/complementary/overlapping/unrelated;
+  never merge unrelated sources; keep source attribution; continue on partial URL failures.
+""".strip()
 
 
 def ensure_settings_table(db):
@@ -45,6 +64,29 @@ def llm_settings(db):
     }
 
 
+def load_default_semantic_rules() -> str:
+    """Load RULES.md from docs/semanticchunking, with a short fallback."""
+    try:
+        if _DEFAULT_RULES_PATH.is_file():
+            text = _DEFAULT_RULES_PATH.read_text(encoding="utf-8", errors="replace").strip()
+            if text:
+                return text
+    except Exception as e:
+        print("[milkyway] load_default_semantic_rules:", e)
+    return _FALLBACK_RULES
+
+
+def get_semantic_rules(db) -> str:
+    """
+    Active semantic-chunking rules for the LLM.
+    Priority: admin override in app_settings → docs/semanticchunking/RULES.md → built-in fallback.
+    """
+    override = (get_setting(db, "semantic_chunking_rules") or "").strip()
+    if override:
+        return override
+    return load_default_semantic_rules()
+
+
 def call_llm(db, messages, temperature=0.2, max_tokens=4096):
     import httpx
 
@@ -70,7 +112,11 @@ def call_llm(db, messages, temperature=0.2, max_tokens=4096):
     return data["choices"][0]["message"]["content"]
 
 
-def organize_and_chunk_text(db, title, raw_text, source_url=""):
+def organize_and_chunk_text(db, title, raw_text, source_url="", multi_url_context=None):
+    """
+    Organize page text and produce semantic chunks using Intelligent Semantic Chunking rules.
+    multi_url_context: optional list of other source summaries when processing multiple URLs.
+    """
     text = (raw_text or "").strip()
     if not text:
         return title or "Untitled", "", []
@@ -78,30 +124,55 @@ def organize_and_chunk_text(db, title, raw_text, source_url=""):
     text = re.sub(r"\n{3,}", "\n\n", text).strip()
     organized = text
     chunks = []
+    rules = get_semantic_rules(db)
+    # Cap rules length so the prompt stays within model context
+    rules_for_prompt = rules[:12000] if len(rules) > 12000 else rules
+
+    multi_note = ""
+    if multi_url_context:
+        multi_note = (
+            "\nThis page is part of a multi-URL import. Other sources in this batch:\n"
+            + "\n".join("- %s" % s for s in multi_url_context[:12])
+            + "\nApply Multi-URL / Cross-Document rules: keep source attribution, "
+            "dedupe overlaps, do not merge unrelated topics.\n"
+        )
+
     try:
+        system_msg = (
+            "You are a knowledge organizer for a long-term memory system. "
+            "Follow the Intelligent Semantic Chunking rules exactly. "
+            "Produce clean structured content and high-quality retrieval-oriented semantic chunks. "
+            "Never invent facts not present in the source."
+        )
         prompt = (
-            "You are a knowledge organizer for a memory system.\n"
-            "Given webpage text, produce clean, well-structured memory content.\n\n"
-            "Rules:\n"
-            "- Remove navigation, ads, cookie notices, footers, and repeated chrome.\n"
-            "- Keep useful facts, explanations, and lists.\n"
-            "- Use clear markdown headings and short paragraphs.\n"
-            "- Do not invent facts that are not in the source.\n"
-            "- At the end, after the full organized content, output a line exactly:\n"
+            "Apply the following SEMANTIC CHUNKING RULES:\n\n"
+            "%s\n\n"
+            "---\n"
+            "TASK\n"
+            "1. Clean and organize the SOURCE TEXT (remove nav, ads, cookie banners, footers).\n"
+            "2. Keep useful facts, explanations, lists, tables (as prose), and FAQs.\n"
+            "3. Use clear markdown headings and short paragraphs.\n"
+            "4. After the full organized content, output a line exactly:\n"
             "---CHUNKS---\n"
-            'Then list 3 to 12 semantic chunks, each on its own line, prefixed with "CHUNK: ".\n'
-            "Each chunk should be a self-contained idea (1 to 4 sentences).\n\n"
+            '5. Then list semantic chunks, each on its own line, prefixed with "CHUNK: ".\n'
+            "   Each chunk must be self-contained, context-preserving, one primary topic.\n"
+            "   Prefer 100–300 words; never split a Q&A or leave ambiguous pronouns.\n"
+            "   Deduplicate repeated facts within this page.\n"
+            "%s"
             "Source URL: %s\n"
             "Title hint: %s\n\n"
             "SOURCE TEXT:\n%s\n"
-        ) % (source_url or "unknown", title or "unknown", text[:14000])
+        ) % (
+            rules_for_prompt,
+            multi_note,
+            source_url or "unknown",
+            title or "unknown",
+            text[:14000],
+        )
         out = call_llm(
             db,
             [
-                {
-                    "role": "system",
-                    "content": "You organize web content into clean structured memory notes and semantic chunks.",
-                },
+                {"role": "system", "content": system_msg},
                 {"role": "user", "content": prompt},
             ],
             temperature=0.1,
@@ -123,18 +194,20 @@ def organize_and_chunk_text(db, title, raw_text, source_url=""):
         organized = text
 
     if not chunks:
+        # Structure-aware fallback: prefer paragraph groups over hard char cuts
         parts = [p.strip() for p in re.split(r"\n\s*\n", organized) if p.strip()]
         buf = ""
         for p in parts:
-            if len(buf) + len(p) < 900:
-                buf = (buf + "\n\n" + p).strip()
+            if not buf:
+                buf = p
+            elif len(buf) + 2 + len(p) <= 1200:
+                buf = buf + "\n\n" + p
             else:
-                if buf:
-                    chunks.append(buf)
+                chunks.append(buf)
                 buf = p
         if buf:
             chunks.append(buf)
         if not chunks and organized:
-            chunks = [organized[:1200]]
-    chunks = [c[:2000] for c in chunks[:24]]
+            chunks = [organized[:1500]]
+    chunks = [c[:2500] for c in chunks[:32]]
     return (title or "Imported page").strip(), organized, chunks

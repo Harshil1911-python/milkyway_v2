@@ -250,6 +250,30 @@
     }
   }
 
+  var _prefetchCache = Object.create(null);
+  var _prefetchInflight = Object.create(null);
+
+  function prefetch(url) {
+    try {
+      if (!url || url.indexOf('/api/') === 0) return;
+      if (_prefetchCache[url] || _prefetchInflight[url]) return;
+      _prefetchInflight[url] = true;
+      fetch(url, { headers: { 'X-Requested-With': 'MilkywaySPA' }, credentials: 'same-origin' })
+        .then(function (r) {
+          if (!r.ok) throw new Error('prefetch failed');
+          return r.text();
+        })
+        .then(function (html) {
+          _prefetchCache[url] = html;
+          // keep last ~12 pages
+          var keys = Object.keys(_prefetchCache);
+          if (keys.length > 12) delete _prefetchCache[keys[0]];
+        })
+        .catch(function () {})
+        .finally(function () { delete _prefetchInflight[url]; });
+    } catch (e) {}
+  }
+
   function navigate(url, push) {
     if (push === undefined) push = true;
     if (!url || url.indexOf('/api/') === 0) {
@@ -258,11 +282,19 @@
     }
     // full reload for form-only flows still ok
     showProgress(true);
-    fetch(url, { headers: { 'X-Requested-With': 'MilkywaySPA' } })
-      .then(function (r) {
-        if (!r.ok) throw new Error('nav failed');
-        return r.text();
-      })
+    var cached = _prefetchCache[url];
+    var fetchPromise = cached
+      ? Promise.resolve(cached)
+      : fetch(url, { headers: { 'X-Requested-With': 'MilkywaySPA' }, credentials: 'same-origin' })
+          .then(function (r) {
+            if (!r.ok) throw new Error('nav failed');
+            return r.text();
+          })
+          .then(function (html) {
+            _prefetchCache[url] = html;
+            return html;
+          });
+    fetchPromise
       .then(function (html) {
         var doc = new DOMParser().parseFromString(html, 'text/html');
         var nextMain = doc.getElementById('page-root');
@@ -321,6 +353,21 @@
       e.preventDefault();
       navigate(href);
     });
+    // Prefetch on hover / focus for near-instant SPA switches
+    function maybePrefetch(e) {
+      var a = e.target.closest && e.target.closest('a[href]');
+      if (!a || a.hasAttribute('data-full-reload')) return;
+      var href = a.getAttribute('href');
+      if (!href || href.charAt(0) === '#' || href.indexOf('/api/') === 0) return;
+      try {
+        var u = new URL(href, window.location.origin);
+        if (u.origin !== window.location.origin) return;
+        if (u.pathname.indexOf('/static/') === 0) return;
+        prefetch(u.pathname + u.search);
+      } catch (err) {}
+    }
+    document.addEventListener('mouseover', maybePrefetch, { passive: true });
+    document.addEventListener('focusin', maybePrefetch, { passive: true });
     window.addEventListener('popstate', function () {
       navigate(window.location.pathname + window.location.search, false);
     });
