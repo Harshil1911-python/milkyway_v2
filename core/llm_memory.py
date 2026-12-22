@@ -142,25 +142,30 @@ def organize_and_chunk_text(db, title, raw_text, source_url="", multi_url_contex
 
     try:
         system_msg = (
-            "You are a knowledge organizer for a long-term memory system. "
-            "Follow the Intelligent Semantic Chunking rules exactly. "
-            "Produce clean structured content and high-quality retrieval-oriented semantic chunks. "
-            "Never invent facts not present in the source."
+            "You are a professional knowledge organizer. "
+            "Produce clean plain-language semantic chunks for retrieval. "
+            "Never invent facts. Never use markdown links, raw URLs, or **bold** markers in chunks."
         )
         prompt = (
-            "Apply the following SEMANTIC CHUNKING RULES:\n\n"
+            "SEMANTIC CHUNKING RULES (follow strictly):\n\n"
             "%s\n\n"
             "---\n"
             "TASK\n"
-            "1. Clean and organize the SOURCE TEXT (remove nav, ads, cookie banners, footers).\n"
-            "2. Keep useful facts, explanations, lists, tables (as prose), and FAQs.\n"
-            "3. Use clear markdown headings and short paragraphs.\n"
-            "4. After the full organized content, output a line exactly:\n"
+            "1. Clean SOURCE TEXT: remove navigation, ads, cookies, footers, repeated menus.\n"
+            "2. Keep only useful facts, services, FAQs, contact info, and explanations.\n"
+            "3. Write the full organized note in plain text (optional short headings).\n"
+            "4. Then output a line exactly:\n"
             "---CHUNKS---\n"
-            '5. Then list semantic chunks, each on its own line, prefixed with "CHUNK: ".\n'
-            "   Each chunk must be self-contained, context-preserving, one primary topic.\n"
-            "   Prefer 100–300 words; never split a Q&A or leave ambiguous pronouns.\n"
-            "   Deduplicate repeated facts within this page.\n"
+            "5. Then one chunk per block, each starting with CHUNK: on its own line.\n"
+            "   Format each chunk as:\n"
+            "   CHUNK: <short title>\n"
+            "   <2–6 sentences of self-contained plain text>\n"
+            "   Rules for every chunk:\n"
+            "   - One primary topic only (e.g. one service, company overview, one FAQ).\n"
+            "   - Self-contained: expand pronouns with the company/entity name.\n"
+            "   - NO markdown (no #, **, [], () links, no raw URLs).\n"
+            "   - NO duplicate or overlapping facts across chunks.\n"
+            "   - Each chunk MUST be at least 50 complete words (prefer 80–250); never mid-sentence cuts.\n   - Write dense, readable prose with minimal blank lines; no raw markdown tables or link syntax.\n"
             "%s"
             "Source URL: %s\n"
             "Title hint: %s\n\n"
@@ -184,12 +189,20 @@ def organize_and_chunk_text(db, title, raw_text, source_url="", multi_url_contex
         if "---CHUNKS---" in out:
             body, chunk_part = out.split("---CHUNKS---", 1)
             organized = body.strip()
+            current = []
             for line in chunk_part.splitlines():
-                line = line.strip()
-                if line.upper().startswith("CHUNK:"):
-                    line = line[6:].strip()
-                if line:
-                    chunks.append(line)
+                raw = line.rstrip()
+                if raw.strip().upper().startswith("CHUNK:"):
+                    if current:
+                        chunks.append("\n".join(current).strip())
+                    current = [raw.strip()[6:].strip()]
+                elif raw.strip():
+                    if current is not None:
+                        current.append(raw.strip())
+            if current:
+                chunks.append("\n".join(current).strip())
+            # strip accidental CHUNK: leftovers
+            chunks = [c[6:].strip() if c.upper().startswith("CHUNK:") else c for c in chunks]
         else:
             organized = out.strip()
     except Exception as e:
@@ -216,9 +229,28 @@ def organize_and_chunk_text(db, title, raw_text, source_url="", multi_url_contex
             if not chunks and organized:
                 chunks = [organized[:1500]]
     try:
-        from core.chunking import dedupe_chunks
+        from core.chunking import dedupe_chunks, clean_text
+        chunks = [clean_text(c) for c in chunks]
         chunks = dedupe_chunks(chunks)
+        # Merge auto chunks shorter than 50 words
+        min_words = 50
+        merged = []
+        buf = ""
+        for c in chunks:
+            if not buf:
+                buf = c
+            elif len(buf.split()) < min_words:
+                buf = buf + "\n\n" + c
+            else:
+                merged.append(buf)
+                buf = c
+        if buf:
+            if merged and len(buf.split()) < min_words:
+                merged[-1] = merged[-1] + "\n\n" + buf
+            else:
+                merged.append(buf)
+        chunks = merged
     except Exception:
         pass
-    chunks = [c[:2500] for c in chunks[:32]]
+    chunks = [c[:3500] for c in chunks[:32]]
     return (title or "Imported page").strip(), organized, chunks

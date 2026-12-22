@@ -215,9 +215,11 @@ def inject_asset_version():
     def asset_v(filename):
         try:
             fp = _P(app.root_path) / 'static' / filename
-            if fp.is_file():
-                # mtime + process start so every server restart busts cache too
-                return '%s-%s' % (int(fp.stat().st_mtime), int(getattr(app, '_started_at', time.time())))
+            mt = int(fp.stat().st_mtime) if fp.is_file() else 0
+            # Local: include wall-clock seconds so every refresh gets new CSS/JS
+            if not is_prod:
+                return '%s-%s' % (mt, int(time.time()))
+            return '%s-%s' % (mt, int(getattr(app, '_started_at', time.time())))
         except Exception:
             pass
         return str(int(time.time()))
@@ -1088,10 +1090,44 @@ def delete_memory(id):
     return redirect(url_for('memories', view='all'))
 
 
-@app.route('/memories/<int:id>/push-to-hub', methods=['POST', 'GET'])
+@app.route('/memories/<int:id>/chunks')
 @login_required
-def push_memory_to_hub(id):
-    """Mark memory as pushed to Hub and auto-create semantic chunks for external AIs."""
+def memory_chunks(id):
+    """Serenia-style semantic chunk browser for one memory."""
+    ensure_user_columns()
+    db = get_db()
+    user = get_current_user()
+    uid = user['id'] if user else None
+    if uid is not None:
+        mem = db.execute(
+            'SELECT * FROM memories WHERE id = ? AND (user_id = ? OR user_id IS NULL)',
+            (id, uid),
+        ).fetchone()
+    else:
+        mem = db.execute('SELECT * FROM memories WHERE id = ?', (id,)).fetchone()
+    if not mem:
+        flash('Memory not found', 'error')
+        return redirect(url_for('memories'))
+    chunks = []
+    try:
+        chunks = [
+            dict(r)
+            for r in db.execute(
+                'SELECT chunk_index, content FROM memory_chunks WHERE memory_id = ? ORDER BY chunk_index',
+                (id,),
+            ).fetchall()
+        ]
+    except Exception:
+        chunks = []
+    from core.chunking import format_chunk_card
+    cards = [format_chunk_card(int(c.get('chunk_index') or i + 1), c.get('content') or '') for i, c in enumerate(chunks)]
+    return render_template('memory_chunks.html', mem=dict(mem), chunks=chunks, cards=cards)
+
+
+@app.route('/memories/<int:id>/generate-chunks', methods=['POST', 'GET'])
+@login_required
+def generate_memory_chunks(id):
+    """Create or refresh professional semantic chunks for a memory (no Hub)."""
     ensure_user_columns()
     db = get_db()
     user = get_current_user()
@@ -1108,7 +1144,6 @@ def push_memory_to_hub(id):
         return redirect(url_for('memories'))
     content = (mem['content'] or '') if mem else ''
     title = (mem['title'] or '') if mem else ''
-    # Semantic chunks: LLM when configured, else structure-aware + dedupe (1-based index)
     try:
         from core.chunking import chunk_memory_content
         chunks = chunk_memory_content(db, title, content, prefer_llm=True)
@@ -1119,8 +1154,13 @@ def push_memory_to_hub(id):
         chunks = [content]
     try:
         db.execute(
-            'UPDATE memories SET hub_pushed = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
-            (id,),
+            "CREATE TABLE IF NOT EXISTS memory_chunks ("
+            " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+            " memory_id INTEGER NOT NULL,"
+            " chunk_index INTEGER NOT NULL,"
+            " content TEXT NOT NULL,"
+            " created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP"
+            ")"
         )
         db.execute('DELETE FROM memory_chunks WHERE memory_id = ?', (id,))
         for i, chunk in enumerate(chunks, start=1):
@@ -1128,40 +1168,256 @@ def push_memory_to_hub(id):
                 'INSERT INTO memory_chunks (memory_id, chunk_index, content) VALUES (?,?,?)',
                 (id, i, chunk),
             )
-        db.commit()
-    except Exception as e:
-        # ensure memory_chunks table exists
         try:
             db.execute(
-                "CREATE TABLE IF NOT EXISTS memory_chunks ("
-                " id INTEGER PRIMARY KEY AUTOINCREMENT,"
-                " memory_id INTEGER NOT NULL,"
-                " chunk_index INTEGER NOT NULL,"
-                " content TEXT NOT NULL,"
-                " created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP"
-                ")"
-            )
-            db.execute(
-                'UPDATE memories SET hub_pushed = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+                'UPDATE memories SET updated_at = CURRENT_TIMESTAMP WHERE id = ?',
                 (id,),
             )
-            for i, chunk in enumerate(chunks, start=1):
-                db.execute(
-                    'INSERT INTO memory_chunks (memory_id, chunk_index, content) VALUES (?,?,?)',
-                    (id, i, chunk),
-                )
-            db.commit()
-        except Exception as e2:
-            flash(f'Could not push to Hub: {e2}', 'error')
-            return redirect(url_for('memory_detail', id=id))
+        except Exception:
+            pass
+        db.commit()
+    except Exception as e2:
+        flash(f'Could not generate chunks: {e2}', 'error')
+        return redirect(url_for('memory_detail', id=id))
     try:
-        log_activity('Hub', f'Pushed memory to Hub: {mem["title"]} ({len(chunks)} chunks)')
+        log_activity('Chunks', f'Generated {len(chunks)} chunk(s) for: {title}')
     except Exception:
         pass
-    flash(f'Pushed to Hub with {len(chunks)} semantic chunk(s). External AIs can read it via MCP.', 'success')
-    return redirect(url_for('hub'))
+    flash(f'Generated {len(chunks)} semantic chunk(s).', 'success')
+    return redirect(url_for('memory_chunks', id=id))
 
-# ---------- PROJECTS ----------
+
+@app.route('/memories/<int:id>/chunks/add', methods=['POST'])
+@login_required
+def add_memory_chunk(id):
+    """Manually add a user-written chunk (no 50-word minimum)."""
+    ensure_user_columns()
+    db = get_db()
+    user = get_current_user()
+    uid = user['id'] if user else None
+    title = (request.form.get('chunk_title') or '').strip()
+    body = (request.form.get('chunk_body') or request.form.get('content') or '').strip()
+    if not body and not title:
+        flash('Chunk content is required', 'error')
+        return redirect(url_for('memory_chunks', id=id))
+    if uid is not None:
+        mem = db.execute(
+            'SELECT id FROM memories WHERE id = ? AND (user_id = ? OR user_id IS NULL)',
+            (id, uid),
+        ).fetchone()
+    else:
+        mem = db.execute('SELECT id FROM memories WHERE id = ?', (id,)).fetchone()
+    if not mem:
+        flash('Memory not found', 'error')
+        return redirect(url_for('memories'))
+    content = (title + '\n\n' + body).strip() if title else body
+    try:
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS memory_chunks ("
+            " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+            " memory_id INTEGER NOT NULL,"
+            " chunk_index INTEGER NOT NULL,"
+            " content TEXT NOT NULL,"
+            " created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP"
+            ")"
+        )
+        row = db.execute(
+            'SELECT COALESCE(MAX(chunk_index), 0) FROM memory_chunks WHERE memory_id = ?',
+            (id,),
+        ).fetchone()
+        next_idx = int(row[0] or 0) + 1
+        db.execute(
+            'INSERT INTO memory_chunks (memory_id, chunk_index, content) VALUES (?,?,?)',
+            (id, next_idx, content),
+        )
+        db.commit()
+        flash(f'Chunk {next_idx} added.', 'success')
+    except Exception as e:
+        flash(f'Could not add chunk: {e}', 'error')
+    return redirect(url_for('memory_chunks', id=id))
+
+
+@app.route('/memories/<int:id>/summary', methods=['GET', 'POST'])
+@login_required
+def memory_summary(id):
+    """AI (or heuristic) summary of a memory — viewable near Chunks."""
+    ensure_user_columns()
+    db = get_db()
+    user = get_current_user()
+    uid = user['id'] if user else None
+    if uid is not None:
+        mem = db.execute(
+            'SELECT * FROM memories WHERE id = ? AND (user_id = ? OR user_id IS NULL)',
+            (id, uid),
+        ).fetchone()
+    else:
+        mem = db.execute('SELECT * FROM memories WHERE id = ?', (id,)).fetchone()
+    if not mem:
+        flash('Memory not found', 'error')
+        return redirect(url_for('memories'))
+    mem = dict(mem)
+    summary = ''
+    error = None
+    # Prefer cached summary in app_settings key memory_summary_{id}
+    from core.llm_memory import get_setting, set_setting, call_llm, llm_settings
+    cache_key = f'memory_summary_{id}'
+    force = request.method == 'POST' or request.args.get('refresh') == '1'
+    if not force:
+        summary = (get_setting(db, cache_key) or '').strip()
+    if not summary:
+        content = (mem.get('content') or '')[:12000]
+        title = mem.get('title') or 'Memory'
+        try:
+            cfg = llm_settings(db)
+            if cfg.get('api_key'):
+                summary = call_llm(
+                    db,
+                    [
+                        {
+                            'role': 'system',
+                            'content': (
+                                'Write a clear, professional summary of the memory content. '
+                                'Use short paragraphs, no markdown tables, no raw URLs, minimal blank lines. '
+                                'Cover company/entity, main services, leadership, and notable facts. '
+                                '150–280 words. Do not invent facts.'
+                            ),
+                        },
+                        {
+                            'role': 'user',
+                            'content': f'Title: {title}\n\nContent:\n{content}',
+                        },
+                    ],
+                    temperature=0.2,
+                    max_tokens=1200,
+                )
+                summary = (summary or '').strip()
+                if summary:
+                    set_setting(db, cache_key, summary)
+            else:
+                # Heuristic summary without LLM
+                from core.chunking import clean_text
+                plain = clean_text(content)
+                words = plain.split()
+                summary = ' '.join(words[:180])
+                if len(words) > 180:
+                    summary += '…'
+                error = 'No API key in Settings — showing a short extract. Add an API key for a full AI summary.'
+        except Exception as e:
+            error = str(e)[:240]
+            from core.chunking import clean_text
+            plain = clean_text(content)
+            summary = ' '.join(plain.split()[:180])
+    return render_template(
+        'memory_summary.html',
+        mem=mem,
+        summary=summary,
+        error=error,
+    )
+
+
+@app.route('/memories/merge', methods=['GET', 'POST'])
+@login_required
+def merge_memories():
+    """Merge selected related/duplicate memories into one (destructive)."""
+    ensure_user_columns()
+    db = get_db()
+    user = get_current_user()
+    uid = user['id'] if user else None
+    if request.method == 'GET':
+        try:
+            if uid is not None:
+                mems = db.execute(
+                    'SELECT id, title, memory_id, content, namespace, project FROM memories '
+                    'WHERE user_id = ? OR user_id IS NULL ORDER BY title',
+                    (uid,),
+                ).fetchall()
+            else:
+                mems = db.execute(
+                    'SELECT id, title, memory_id, content, namespace, project FROM memories ORDER BY title'
+                ).fetchall()
+        except Exception:
+            mems = []
+        return render_template('merge_memories.html', memories=mems)
+
+    confirm = (request.form.get('confirm_text') or '').strip()
+    if confirm != 'Merge Memory':
+        flash('Type Merge Memory exactly to confirm.', 'error')
+        return redirect(url_for('merge_memories'))
+    ids = request.form.getlist('memory_ids')
+    try:
+        ids = [int(x) for x in ids]
+    except Exception:
+        ids = []
+    if len(ids) < 2:
+        flash('Select at least two memories to merge.', 'error')
+        return redirect(url_for('merge_memories'))
+
+    rows = []
+    for mid in ids:
+        if uid is not None:
+            r = db.execute(
+                'SELECT * FROM memories WHERE id = ? AND (user_id = ? OR user_id IS NULL)',
+                (mid, uid),
+            ).fetchone()
+        else:
+            r = db.execute('SELECT * FROM memories WHERE id = ?', (mid,)).fetchone()
+        if r:
+            rows.append(dict(r))
+    if len(rows) < 2:
+        flash('Could not load selected memories.', 'error')
+        return redirect(url_for('merge_memories'))
+
+    # Keep first as target; merge titles/content; delete others
+    primary = rows[0]
+    titles = []
+    parts = []
+    seen_fp = set()
+    import hashlib, re
+
+    def fp(s):
+        n = re.sub(r'\s+', ' ', (s or '').lower()).strip()
+        return hashlib.sha1(n.encode()).hexdigest()[:12]
+
+    for r in rows:
+        t = (r.get('title') or '').strip()
+        if t and t not in titles:
+            titles.append(t)
+        c = (r.get('content') or '').strip()
+        if not c:
+            continue
+        f = fp(c)
+        if f in seen_fp:
+            continue
+        seen_fp.add(f)
+        parts.append(c)
+    new_title = titles[0][:20] if titles else 'Merged'
+    new_content = '\n\n---\n\n'.join(parts)
+    ns = primary.get('namespace') or primary.get('project') or 'General'
+    try:
+        db.execute(
+            'UPDATE memories SET title=?, content=?, updated_at=CURRENT_TIMESTAMP WHERE id=?',
+            (new_title, new_content, primary['id']),
+        )
+        # Drop chunks for primary (stale) and delete other memories + their chunks
+        for r in rows[1:]:
+            try:
+                db.execute('DELETE FROM memory_chunks WHERE memory_id = ?', (r['id'],))
+            except Exception:
+                pass
+            db.execute('DELETE FROM memories WHERE id = ?', (r['id'],))
+        try:
+            db.execute('DELETE FROM memory_chunks WHERE memory_id = ?', (primary['id'],))
+        except Exception:
+            pass
+        db.commit()
+        log_activity('Memory', f'Merged {len(rows)} memories into id={primary["id"]} ({new_title})')
+        flash(f'Merged {len(rows)} memories into “{new_title}”. Re-generate chunks if needed.', 'success')
+        return redirect(url_for('memory_detail', id=primary['id']))
+    except Exception as e:
+        flash(f'Merge failed: {e}', 'error')
+        return redirect(url_for('merge_memories'))
+
+
 @app.route('/projects')
 def projects():
     db = get_db()
@@ -1372,42 +1628,9 @@ def delete_mcp(id):
 
 # ---------- HUB (was Q. Station) ----------
 @app.route('/hub')
-@app.route('/qstation')  # keep old URL working
-@login_required
 def hub():
-    db = get_db()
-    ensure_user_columns(db)
-    user = get_current_user()
-    uid = user['id'] if user else None
-    try:
-        # Prefer memories explicitly pushed to Hub; fall back to recent
-        if uid is not None:
-            hub_mems = db.execute(
-                '''SELECT * FROM memories
-                   WHERE hub_pushed = 1 AND (user_id = ? OR user_id IS NULL)
-                   ORDER BY updated_at DESC, created_at DESC LIMIT 50''',
-                (uid,),
-            ).fetchall()
-            if not hub_mems:
-                hub_mems = db.execute(
-                    '''SELECT * FROM memories WHERE user_id = ? OR user_id IS NULL
-                       ORDER BY created_at DESC LIMIT 20''',
-                    (uid,),
-                ).fetchall()
-        else:
-            hub_mems = db.execute(
-                '''SELECT * FROM memories WHERE hub_pushed = 1
-                   ORDER BY updated_at DESC, created_at DESC LIMIT 50'''
-            ).fetchall()
-            if not hub_mems:
-                hub_mems = db.execute(
-                    'SELECT * FROM memories ORDER BY created_at DESC LIMIT 20'
-                ).fetchall()
-    except Exception:
-        hub_mems = db.execute(
-            'SELECT * FROM memories ORDER BY created_at DESC LIMIT 20'
-        ).fetchall()
-    return render_template('hub.html', recent_memories=hub_mems)
+    """Legacy Hub URL — redirect to Memories (Hub UI removed)."""
+    return redirect(url_for('memories'))
 
 
 @app.route('/playground')
@@ -1940,7 +2163,12 @@ def settings():
     if request.method == 'POST':
         api_key = (request.form.get('llm_api_key') or '').strip()
         base_url = (request.form.get('llm_base_url') or '').strip() or 'https://api.groq.com/openai/v1'
-        model = (request.form.get('llm_model') or '').strip() or 'openai/gpt-oss-20b'
+        model = (request.form.get('llm_model') or '').strip()
+        preset = (request.form.get('llm_model_preset') or '').strip()
+        if preset and preset != 'custom':
+            model = preset
+        if not model:
+            model = 'openai/gpt-oss-20b'
         if api_key:
             set_setting(db, 'llm_api_key', api_key)
         set_setting(db, 'llm_base_url', base_url.rstrip('/'))

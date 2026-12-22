@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% set active = 'memories' %}
+{% block title %}Milkyway | Summary · {{ mem.title }}{% endblock %}
+{% block content %}
+<div class="page nsd-page">
+  <header class="nsd-header">
+    <div class="nsd-header-text">
+      <nav class="nsd-crumb">
+        <a href="{{ url_for('memories') }}">Memories</a>
+        <span>/</span>
+        <a href="{{ url_for('memory_detail', id=mem.id) }}">{{ mem.title }}</a>
+        <span>/</span>
+        <span>Summary</span>
+      </nav>
+      <h1>Summary</h1>
+      <p class="nsd-meta">AI overview of <strong>{{ mem.title }}</strong></p>
+    </div>
+    <div class="nsd-header-actions">
+      <form method="POST" action="{{ url_for('memory_summary', id=mem.id) }}" style="margin:0;">
+        <button type="submit" class="btn-secondary">Refresh summary</button>
+      </form>
+      <a href="{{ url_for('memory_chunks', id=mem.id) }}" class="btn-secondary">Chunks</a>
+      <a href="{{ url_for('memory_detail', id=mem.id) }}" class="btn-secondary">Back</a>
+    </div>
+  </header>
+  {% if error %}
+  <div class="panel" style="margin-bottom:14px;border-color:#fecaca;background:#fef2f2;color:#b91c1c;padding:12px 16px;">{{ error }}</div>
+  {% endif %}
+  <section class="nsd-panel">
+    <div class="nsd-panel-head"><h2>{{ mem.title }}</h2></div>
+    <div class="nsd-panel-body" style="padding:20px 22px;line-height:1.65;white-space:pre-wrap;font-size:0.98rem;">{{ summary or 'No summary available.' }}</div>
+  </section>
+</div>
+<style>
+  .nsd-page { max-width: 860px; margin: 0 auto; padding-bottom: 32px; }
+  .nsd-header { display:flex; justify-content:space-between; gap:16px; margin-bottom:20px; flex-wrap:wrap; }
+  .nsd-crumb { display:flex; gap:8px; font-size:0.8rem; color:var(--text-muted); margin-bottom:8px; }
+  .nsd-crumb a { color:var(--text-muted); text-decoration:none; }
+  .nsd-header h1 { margin:0 0 6px; font-size:1.4rem; }
+  .nsd-meta { margin:0; color:var(--text-muted); font-size:0.875rem; }
+  .nsd-header-actions { display:flex; gap:10px; flex-wrap:wrap; }
+  .nsd-panel { background:var(--bg-elevated); border:1px solid var(--border); }
+  .nsd-panel-head { padding:14px 18px; border-bottom:1px solid var(--border); }
+  .nsd-panel-head h2 { margin:0; font-size:0.95rem; }
+</style>
+{% endblock %}

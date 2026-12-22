@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% set active = 'memories' %}
+{% block title %}Milkyway | Merge Memory{% endblock %}
+{% block content %}
+<div class="page merge-page">
+  <header class="top-bar">
+    <div>
+      <h1>Merge Memory</h1>
+      <p class="subtitle">Combine related or duplicate memories into one entry</p>
+    </div>
+    <a href="{{ url_for('memories') }}" class="btn-secondary">Cancel</a>
+  </header>
+
+  <form method="POST" action="{{ url_for('merge_memories') }}" id="mergeForm" class="merge-form">
+    <div class="panel warn-panel">
+      <p class="warn-red">That Your Memory May Be Risked. Ensure Taking Backup Before Merging.</p>
+      <p class="warn-line">Write <span class="merge-kw">Merge Memory</span> in the box</p>
+      <input type="text" name="confirm_text" id="confirmText" placeholder="Merge Memory" autocomplete="off" required>
+    </div>
+
+    <div class="panel" style="margin-top:16px;">
+      <div class="panel-header"><h3>Select memories to merge</h3></div>
+      <div class="panel-body" style="padding:0;">
+        {% if memories %}
+        <div class="merge-list">
+          {% for m in memories %}
+          <label class="merge-row">
+            <input type="checkbox" name="memory_ids" value="{{ m.id }}">
+            <span class="merge-title">{{ m.title or 'Untitled' }}</span>
+            <span class="merge-meta">{{ m.memory_id or '' }} · {{ m.namespace or m.project or 'General' }}</span>
+          </label>
+          {% endfor %}
+        </div>
+        {% else %}
+        <p style="padding:18px;color:var(--text-muted);">No memories available.</p>
+        {% endif %}
+      </div>
+    </div>
+
+    <div style="margin-top:16px;display:flex;gap:10px;">
+      <button type="submit" class="btn-primary" id="mergeBtn" disabled>Merge selected</button>
+      <a href="{{ url_for('memories') }}" class="btn-secondary">Cancel</a>
+    </div>
+  </form>
+</div>
+<style>
+  .merge-page { max-width: 720px; margin: 0 auto; }
+  .warn-panel { padding: 18px; border-color: #fecaca; background: #fef2f2; }
+  .warn-red { color: #b91c1c; font-weight: 700; margin: 0 0 10px; font-size: 0.98rem; }
+  .warn-line { margin: 0 0 12px; color: var(--text); font-size: 0.92rem; }
+  .merge-kw { color: #c2410c; font-weight: 800; letter-spacing: 0.02em; }
+  .warn-panel input {
+    width: 100%; height: 44px; padding: 0 12px; border: 1px solid #fca5a5;
+    background: #fff; font: inherit; color: var(--text);
+  }
+  .merge-list { max-height: 420px; overflow: auto; }
+  .merge-row {
+    display: grid; grid-template-columns: 20px 1fr; gap: 4px 12px; align-items: start;
+    padding: 12px 16px; border-bottom: 1px solid var(--border); cursor: pointer;
+  }
+  .merge-row input { margin-top: 4px; }
+  .merge-title { font-weight: 600; }
+  .merge-meta { grid-column: 2; font-size: 0.8rem; color: var(--text-muted); }
+</style>
+<script>
+(function () {
+  var input = document.getElementById('confirmText');
+  var btn = document.getElementById('mergeBtn');
+  var form = document.getElementById('mergeForm');
+  function sync() {
+    var okText = (input.value || '') === 'Merge Memory';
+    var checks = form.querySelectorAll('input[name="memory_ids"]:checked');
+    btn.disabled = !(okText && checks.length >= 2);
+  }
+  input.addEventListener('input', sync);
+  form.addEventListener('change', sync);
+  form.addEventListener('submit', function (e) {
+    if ((input.value || '') !== 'Merge Memory') {
+      e.preventDefault();
+      alert('Type Merge Memory exactly to confirm.');
+      return;
+    }
+    var n = form.querySelectorAll('input[name="memory_ids"]:checked').length;
+    if (n < 2) {
+      e.preventDefault();
+      alert('Select at least two memories.');
+    }
+  });
+})();
+</script>
+{% endblock %}
