@@ -107,7 +107,7 @@ def call_llm(db, messages, temperature=0.2, max_tokens=4096, model=None, api_key
         "Authorization": "Bearer " + key,
         "Content-Type": "application/json",
     }
-    with httpx.Client(timeout=90.0) as client:
+    with httpx.Client(timeout=25.0) as client:
         resp = client.post(url, json=payload, headers=headers)
     if resp.status_code >= 400:
         raise RuntimeError("LLM error %s: %s" % (resp.status_code, resp.text[:300]))

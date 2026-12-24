@@ -734,6 +734,77 @@ def inject_profile():
     except Exception:
         return {'profile': {'name': 'Explorer', 'role': 'Administrator', 'photo': ''}}
 
+
+
+def restore_memories_from_backup_if_empty():
+    """If SQLite has zero memories but a backup JSON exists, re-import.
+    Uses core.db.connect() so it works outside Flask request context (threads).
+    """
+    try:
+        import json
+        from pathlib import Path as _P
+        from core.db import connect, get_db_path
+        conn = connect()
+        try:
+            n = conn.execute('SELECT COUNT(*) FROM memories').fetchone()[0]
+            if n and n > 0:
+                return 0
+            path = _P(get_db_path()).with_name('memories_backup.json')
+            if not path.exists():
+                return 0
+            rows = json.loads(path.read_text(encoding='utf-8'))
+            if not isinstance(rows, list) or not rows:
+                return 0
+            restored = 0
+            for r in rows:
+                try:
+                    conn.execute(
+                        "INSERT OR IGNORE INTO memories "
+                        "(memory_id, title, content, source_ai, project, namespace, user_id) "
+                        "VALUES (?,?,?,?,?,?,?)",
+                        (
+                            r.get('memory_id') or ('milk_r' + str(restored)),
+                            (r.get('title') or 'Untitled')[:20],
+                            r.get('content') or '',
+                            r.get('source_ai') or 'Manual',
+                            r.get('project') or 'General',
+                            r.get('namespace') or 'General',
+                            r.get('user_id'),
+                        ),
+                    )
+                    restored += 1
+                except Exception:
+                    pass
+            conn.commit()
+            if restored:
+                print('[milkyway] restored', restored, 'memories from backup')
+            return restored
+        finally:
+            conn.close()
+    except Exception as e:
+        print('[milkyway] restore backup skip:', e)
+        return 0
+
+
+def backup_memories_snapshot():
+    """Write a JSON snapshot. Safe in background threads (no Flask app context needed)."""
+    try:
+        import json
+        from pathlib import Path as _P
+        from core.db import connect, get_db_path
+        conn = connect()
+        try:
+            rows = [dict(r) for r in conn.execute(
+                'SELECT id, memory_id, title, content, source_ai, project, namespace, user_id, created_at, updated_at FROM memories'
+            ).fetchall()]
+        finally:
+            conn.close()
+        path = _P(get_db_path()).with_name('memories_backup.json')
+        path.write_text(json.dumps(rows, ensure_ascii=False, default=str), encoding='utf-8')
+    except Exception as e:
+        print('[milkyway] backup snapshot skip:', e)
+
+
 def sync_memories_for_user(uid):
     """Stamp only unowned rows. Never reassign memories that already have a user_id
     (that was wiping lists after refresh when another session claimed everything)."""
@@ -765,6 +836,10 @@ def list_user_memories(uid, limit=None, order='created_at DESC'):
     """Return all Hub memories for the signed-in user.
     Milkyway is a shared long-term memory hub: do not hide rows after ownership quirks.
     """
+    try:
+        restore_memories_from_backup_if_empty()
+    except Exception:
+        pass
     db = get_db()
     ensure_user_columns(db)
     if uid is not None:
@@ -857,9 +932,14 @@ def memories():
     mems = []
     if uid is not None:
         try:
-            namespaces = db.execute(
-                'SELECT * FROM namespaces WHERE user_id = ? ORDER BY name', (uid,)
-            ).fetchall()
+            try:
+                namespaces = db.execute(
+                    'SELECT * FROM namespaces ORDER BY name'
+                ).fetchall()
+            except Exception:
+                namespaces = db.execute(
+                    'SELECT * FROM namespaces WHERE user_id = ? ORDER BY name', (uid,)
+                ).fetchall()
         except Exception as e:
             print('[milkyway] memories namespaces error:', e)
             namespaces = []
@@ -878,10 +958,10 @@ def memories():
     edit_id = request.args.get('edit')
     edit_mem = None
     if edit_id:
-        if uid is not None:
-            edit_mem = db.execute(
-                'SELECT * FROM memories WHERE id = ? AND user_id = ?', (edit_id, uid)
-            ).fetchone()
+        try:
+            edit_mem = db.execute('SELECT * FROM memories WHERE id = ?', (edit_id,)).fetchone()
+        except Exception:
+            edit_mem = None
         if edit_mem:
             view = 'add'
     default_memory_id = 'milk_' + secrets.token_hex(4)
@@ -973,18 +1053,13 @@ def add_memory():
         log_activity('Memory', f'Added: {title} ({memory_id})')
     except Exception:
         pass
-    # Persist into local Chroma as well as SQLite (even before formal chunks)
-    if mem_row_id and content:
-        try:
-            from core.document_indexer import index_memory_chunks
-            from core.chunking import semantic_chunks
-            chunks = semantic_chunks(content) or [content]
-            index_memory_chunks(
-                mem_row_id, title, chunks,
-                memory_id=memory_id, namespace=namespace or '', category='memory',
-            )
-        except Exception as ie:
-            print('[milkyway] chroma index on add skip:', ie)
+    # Fast path only: SQLite commit already done. No LLM / Chroma / heavy imports here.
+    # Snapshot in a daemon thread so the HTTP response is instant.
+    try:
+        import threading
+        threading.Thread(target=backup_memories_snapshot, daemon=True, name='mw-backup').start()
+    except Exception:
+        pass
     flash('Memory added!', 'success')
     return redirect(url_for('memories', view='all'))
 
@@ -1115,13 +1190,24 @@ def delete_memory(id):
             db.execute('DELETE FROM memory_chunks WHERE memory_id = ?', (id,))
         except Exception:
             pass
-        try:
-            from core.document_indexer import remove_memory_index
-            remove_memory_index(id)
-        except Exception as ie:
-            print('[milkyway] vector delete skip:', ie)
         db.execute('DELETE FROM memories WHERE id=?', (id,))
         db.commit()
+        # Vector cleanup off the request path
+        try:
+            import threading
+            def _bg_del(mid=id):
+                try:
+                    from core.document_indexer import remove_memory_index
+                    remove_memory_index(mid)
+                except Exception as ie:
+                    print('[milkyway] vector delete skip:', ie)
+                try:
+                    backup_memories_snapshot()
+                except Exception:
+                    pass
+            threading.Thread(target=_bg_del, daemon=True, name='mw-del').start()
+        except Exception:
+            pass
         try:
             from core.llm_memory import set_setting
             set_setting(db, f'memory_summary_{id}', '')
@@ -1176,12 +1262,19 @@ def generate_memory_chunks(id):
         return redirect(url_for('memories'))
     content = (mem['content'] or '') if mem else ''
     title = (mem['title'] or '') if mem else ''
+    # Prefer AI semantic chunking (Settings API). Fall back to local split if LLM fails/timeout.
     try:
-        from core.chunking import chunk_memory_content
+        from core.chunking import chunk_memory_content, semantic_chunks
         chunks = chunk_memory_content(db, title, content, prefer_llm=True)
+        if not chunks:
+            chunks = semantic_chunks(content) if content else []
     except Exception as e:
-        print('[milkyway] chunk_memory_content failed:', e)
-        chunks = [content] if content else []
+        print('[milkyway] AI chunk failed, using local split:', e)
+        try:
+            from core.chunking import semantic_chunks
+            chunks = semantic_chunks(content) if content else []
+        except Exception:
+            chunks = [content] if content else []
     if not chunks and content:
         chunks = [content]
     try:
@@ -1230,6 +1323,7 @@ def generate_memory_chunks(id):
                 namespace=md.get('namespace') or md.get('project') or '',
                 source_url='',
                 category='memory',
+                background=True,
             )
         except Exception as ie:
             print('[milkyway] vector index skip:', ie)
@@ -1238,6 +1332,11 @@ def generate_memory_chunks(id):
         return redirect(url_for('memory_detail', id=id))
     try:
         log_activity('Chunks', f'Generated {len(chunks)} chunk(s) for: {title}')
+    except Exception:
+        pass
+    try:
+        import threading
+        threading.Thread(target=backup_memories_snapshot, daemon=True).start()
     except Exception:
         pass
     flash(f'Generated {len(chunks)} semantic chunk(s).', 'success')

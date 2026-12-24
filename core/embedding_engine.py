@@ -27,11 +27,22 @@ def chroma_persist_dir() -> Path:
     return _CHROMA_DIR
 
 
+def is_model_cached() -> bool:
+    return (_MODEL_CACHE / "config.json").exists() or (
+        (_MODEL_CACHE.parent / "sentence-transformers_all-MiniLM-L6-v2").exists()
+    )
+
+
+def is_model_ready() -> bool:
+    return _model is not None
+
+
 def embedding_status() -> dict:
     """Report whether the local model is ready."""
     global _model, _model_error
     return {
         "ready": _model is not None,
+        "cached": is_model_cached(),
         "model": DEFAULT_MODEL,
         "cache_dir": str(_MODEL_CACHE),
         "error": _model_error,
@@ -58,6 +69,14 @@ def load_embedding_model(force: bool = False):
             if (_MODEL_CACHE / "config.json").exists():
                 _model = SentenceTransformer(str(_MODEL_CACHE))
             else:
+                # Avoid multi-minute model download inside a web request (causes 502 on Render)
+                if os.environ.get("MILKYWAY_ALLOW_MODEL_DOWNLOAD", "0") != "1":
+                    _model_error = (
+                        "Embedding model not cached locally. "
+                        "Set MILKYWAY_ALLOW_MODEL_DOWNLOAD=1 once to download, "
+                        "or pre-bake models into the image."
+                    )
+                    raise RuntimeError(_model_error)
                 _model = SentenceTransformer(DEFAULT_MODEL, cache_folder=str(_MODEL_CACHE.parent))
                 # Attempt to persist under our fixed path for offline reuse
                 try:

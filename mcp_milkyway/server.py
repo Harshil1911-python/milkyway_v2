@@ -152,7 +152,7 @@ def save_memory(
         conn.close()
     try:
         from core.document_indexer import index_memory_chunks
-        index_memory_chunks(mem_id, title, chunks, namespace=namespace, category="mcp")
+        index_memory_chunks(mem_id, title, chunks, namespace=namespace, category="mcp", background=True)
     except Exception as e:
         print("[milkyway-mcp] vector index skip:", e)
     _log("Memory", f"MCP save by {user.get('email')}: {title} [{namespace}] ({len(chunks)} chunks)")

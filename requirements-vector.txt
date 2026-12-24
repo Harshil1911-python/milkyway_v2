@@ -1,0 +1,4 @@
+# Optional local vector search (install separately if needed)
+chromadb>=0.5.0
+sentence-transformers>=2.7.0
+pytesseract>=0.3.10
