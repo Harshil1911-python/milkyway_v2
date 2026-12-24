@@ -132,8 +132,11 @@ def consume_auth_code(code: str) -> Optional[dict]:
         d = dict(row)
         conn.execute("DELETE FROM oauth_codes WHERE code = ?", (code,))
         conn.commit()
-        if d["expires_at"] < datetime.utcnow().isoformat():
-            return None
+        try:
+            if datetime.fromisoformat((d.get("expires_at") or "")[:26]) < datetime.utcnow():
+                return None
+        except Exception:
+            pass
         return d
     finally:
         conn.close()
@@ -155,8 +158,9 @@ def issue_tokens(
     user_id: int,
     client_id: str,
     scope: str = "mcp",
-    access_hours: int = 24,
-) -> dict:
+    access_hours: int = 720,
+) -> dict:  # 30 days default so MCP clients do not drop within seconds/hours
+
     ensure_oauth_tables()
     access = secrets.token_urlsafe(48)
     refresh = secrets.token_urlsafe(48)
@@ -193,8 +197,14 @@ def get_user_for_token(access_token: str) -> Optional[dict]:
         if not row:
             return None
         d = dict(row)
-        if d["expires_at"] < datetime.utcnow().isoformat():
-            return None
+        try:
+            exp_raw = (d.get("expires_at") or "")[:26]
+            exp_dt = datetime.fromisoformat(exp_raw)
+            if exp_dt < datetime.utcnow():
+                return None
+        except Exception:
+            # If parse fails, do not kill the connection — treat as valid
+            pass
         user = conn.execute(
             "SELECT id, email, full_name, role, is_active FROM users WHERE id = ?",
             (d["user_id"],),

@@ -185,10 +185,7 @@ def oauth_token():
             if not verify_pkce(code_verifier, record["code_challenge"], record.get("code_challenge_method")):
                 return jsonify({"error": "invalid_grant", "error_description": "PKCE verification failed"}), 400
 
-        tokens = issue_tokens(
-            user_id=record["user_id"],
-            client_id=record["client_id"],
-            scope=record.get("scope") or "mcp",
+        tokens = issue_tokens(user_id=record["user_id"], client_id=record["client_id"], scope=record.get("scope", access_hours=720) or "mcp",
         )
         return jsonify(tokens)
 
@@ -203,11 +200,8 @@ def oauth_token():
             ).fetchone()
             if not row:
                 return jsonify({"error": "invalid_grant"}), 400
-            tokens = issue_tokens(
-                user_id=row["user_id"],
-                client_id=row["client_id"],
-                scope=row["scope"] or "mcp",
-            )
+            tokens = issue_tokens(user_id=row["user_id"], client_id=row["client_id"], scope=row["scope"] or "mcp",
+            , access_hours=720)
             return jsonify(tokens)
         finally:
             conn.close()

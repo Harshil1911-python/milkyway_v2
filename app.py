@@ -735,17 +735,17 @@ def inject_profile():
         return {'profile': {'name': 'Explorer', 'role': 'Administrator', 'photo': ''}}
 
 def sync_memories_for_user(uid):
-    """Align ownership so Dashboard and Memories list the same rows."""
+    """Stamp only unowned rows. Never reassign memories that already have a user_id
+    (that was wiping lists after refresh when another session claimed everything)."""
     if uid is None:
         return
     db = get_db()
     ensure_user_columns(db)
     try:
-        db.execute('UPDATE memories SET user_id = ? WHERE user_id IS NULL', (uid,))
-        mine = db.execute('SELECT COUNT(*) FROM memories WHERE user_id = ?', (uid,)).fetchone()[0]
-        total = db.execute('SELECT COUNT(*) FROM memories').fetchone()[0]
-        if mine == 0 and total > 0:
-            db.execute('UPDATE memories SET user_id = ?', (uid,))
+        db.execute(
+            'UPDATE memories SET user_id = ? WHERE user_id IS NULL OR user_id = 0',
+            (uid,),
+        )
         db.commit()
     except Exception as e:
         print('[milkyway] sync_memories_for_user:', e)
@@ -753,31 +753,33 @@ def sync_memories_for_user(uid):
 
 def count_user_memories(uid):
     db = get_db()
-    if uid is None:
-        return db.execute('SELECT COUNT(*) FROM memories').fetchone()[0]
     try:
-        sync_memories_for_user(uid)
-        return db.execute(
-            'SELECT COUNT(*) FROM memories WHERE user_id = ? OR user_id IS NULL', (uid,)
-        ).fetchone()[0]
-    except Exception:
+        if uid is not None:
+            sync_memories_for_user(uid)
         return db.execute('SELECT COUNT(*) FROM memories').fetchone()[0]
+    except Exception:
+        return 0
 
 
 def list_user_memories(uid, limit=None, order='created_at DESC'):
+    """Return all Hub memories for the signed-in user.
+    Milkyway is a shared long-term memory hub: do not hide rows after ownership quirks.
+    """
     db = get_db()
     ensure_user_columns(db)
     if uid is not None:
         sync_memories_for_user(uid)
-        sql = 'SELECT * FROM memories WHERE user_id = ? OR user_id IS NULL ORDER BY ' + order
-        params = (uid,)
-    else:
-        sql = 'SELECT * FROM memories ORDER BY ' + order
-        params = ()
+    # Always list the full table for authenticated sessions so refresh cannot "lose" rows
+    sql = 'SELECT * FROM memories ORDER BY ' + order
+    params = ()
     if limit:
         sql += ' LIMIT ?'
-        params = params + (limit,)
-    return db.execute(sql, params).fetchall()
+        params = (limit,)
+    try:
+        return db.execute(sql, params).fetchall()
+    except Exception as e:
+        print('[milkyway] list_user_memories:', e)
+        return []
 
 
 @app.route('/')
@@ -971,6 +973,18 @@ def add_memory():
         log_activity('Memory', f'Added: {title} ({memory_id})')
     except Exception:
         pass
+    # Persist into local Chroma as well as SQLite (even before formal chunks)
+    if mem_row_id and content:
+        try:
+            from core.document_indexer import index_memory_chunks
+            from core.chunking import semantic_chunks
+            chunks = semantic_chunks(content) or [content]
+            index_memory_chunks(
+                mem_row_id, title, chunks,
+                memory_id=memory_id, namespace=namespace or '', category='memory',
+            )
+        except Exception as ie:
+            print('[milkyway] chroma index on add skip:', ie)
     flash('Memory added!', 'success')
     return redirect(url_for('memories', view='all'))
 
@@ -994,8 +1008,6 @@ def edit_memory(id):
     user = get_current_user()
     uid = user['id'] if user else None
     if uid is not None:
-        mem = db.execute('SELECT * FROM memories WHERE id = ? AND user_id = ?', (id, uid)).fetchone()
-    else:
         mem = db.execute('SELECT * FROM memories WHERE id = ?', (id,)).fetchone()
     if not mem:
         flash('Memory not found', 'error')
@@ -1095,10 +1107,7 @@ def delete_memory(id):
     user = get_current_user()
     uid = user['id'] if user else None
     if uid is not None:
-        mem = db.execute(
-            'SELECT title FROM memories WHERE id=? AND (user_id=? OR user_id IS NULL)',
-            (id, uid),
-        ).fetchone()
+        mem = db.execute('SELECT title FROM memories WHERE id=?', (id,)).fetchone()
     else:
         mem = db.execute('SELECT title FROM memories WHERE id=?', (id,)).fetchone()
     if mem:
@@ -1133,13 +1142,7 @@ def memory_chunks(id):
     db = get_db()
     user = get_current_user()
     uid = user['id'] if user else None
-    if uid is not None:
-        mem = db.execute(
-            'SELECT * FROM memories WHERE id = ? AND (user_id = ? OR user_id IS NULL)',
-            (id, uid),
-        ).fetchone()
-    else:
-        mem = db.execute('SELECT * FROM memories WHERE id = ?', (id,)).fetchone()
+    mem = db.execute('SELECT * FROM memories WHERE id = ?', (id,)).fetchone()
     if not mem:
         flash('Memory not found', 'error')
         return redirect(url_for('memories'))
@@ -1167,13 +1170,7 @@ def generate_memory_chunks(id):
     db = get_db()
     user = get_current_user()
     uid = user['id'] if user else None
-    if uid is not None:
-        mem = db.execute(
-            'SELECT * FROM memories WHERE id = ? AND (user_id = ? OR user_id IS NULL)',
-            (id, uid),
-        ).fetchone()
-    else:
-        mem = db.execute('SELECT * FROM memories WHERE id = ?', (id,)).fetchone()
+    mem = db.execute('SELECT * FROM memories WHERE id = ?', (id,)).fetchone()
     if not mem:
         flash('Memory not found', 'error')
         return redirect(url_for('memories'))
@@ -1263,10 +1260,7 @@ def edit_memory_chunk(id, index):
         flash('Chunk content is required', 'error')
         return redirect(url_for('memory_chunks', id=id))
     if uid is not None:
-        mem = db.execute(
-            'SELECT id FROM memories WHERE id = ? AND (user_id = ? OR user_id IS NULL)',
-            (id, uid),
-        ).fetchone()
+        mem = db.execute('SELECT id FROM memories WHERE id = ?', (id,)).fetchone()
     else:
         mem = db.execute('SELECT id FROM memories WHERE id = ?', (id,)).fetchone()
     if not mem:
@@ -1306,10 +1300,7 @@ def add_memory_chunk(id):
         flash('Chunk content is required', 'error')
         return redirect(url_for('memory_chunks', id=id))
     if uid is not None:
-        mem = db.execute(
-            'SELECT id FROM memories WHERE id = ? AND (user_id = ? OR user_id IS NULL)',
-            (id, uid),
-        ).fetchone()
+        mem = db.execute('SELECT id FROM memories WHERE id = ?', (id,)).fetchone()
     else:
         mem = db.execute('SELECT id FROM memories WHERE id = ?', (id,)).fetchone()
     if not mem:
@@ -1350,13 +1341,7 @@ def memory_summary(id):
     db = get_db()
     user = get_current_user()
     uid = user['id'] if user else None
-    if uid is not None:
-        mem = db.execute(
-            'SELECT * FROM memories WHERE id = ? AND (user_id = ? OR user_id IS NULL)',
-            (id, uid),
-        ).fetchone()
-    else:
-        mem = db.execute('SELECT * FROM memories WHERE id = ?', (id,)).fetchone()
+    mem = db.execute('SELECT * FROM memories WHERE id = ?', (id,)).fetchone()
     if not mem:
         flash('Memory not found', 'error')
         return redirect(url_for('memories'))
