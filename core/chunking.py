@@ -30,7 +30,22 @@ def clean_text(text: str) -> str:
     t = re.sub(r"[ \t]+\n", "\n", t)
     t = re.sub(r"\n{3,}", "\n\n", t)
     t = re.sub(r"[ \t]{2,}", " ", t)
-    # Drop pure nav crumbs
+    # Drop pure nav crumbs, CTAs, and empty metric counters
+    drop_exact = {
+        "home", "menu", "skip to content", "cookie", "accept all", "privacy policy",
+        "get free quote", "book now", "send message", "learn more", "read more",
+        "our work", "prestiged clients", "schedule your free consultation",
+        "book a consultation", "get a free quote", "our services",
+    }
+    drop_re = re.compile(
+        r"^(?:"
+        r"get free quote|book now|send message|learn more|read more|"
+        r"schedule your free consultation|book a consultation|"
+        r"\d+\s*(?:\+)?\s*(?:projects?|years?|clients?|reviews?|team members?|satisfaction)?|"
+        r"0\s*%?"
+        r")$",
+        re.I,
+    )
     lines = []
     for line in t.split("\n"):
         s = line.strip()
@@ -38,12 +53,21 @@ def clean_text(text: str) -> str:
             lines.append("")
             continue
         low = s.lower()
-        if low in ("home", "menu", "skip to content", "cookie", "accept all", "privacy policy"):
+        if low in drop_exact:
+            continue
+        if drop_re.match(s):
             continue
         if re.fullmatch(r"[\W_]+", s):
             continue
+        # collapse repeated identical consecutive titles later
         lines.append(s)
-    t = "\n".join(lines)
+    # Remove consecutive duplicate lines
+    deduped = []
+    for s in lines:
+        if deduped and s and s == deduped[-1]:
+            continue
+        deduped.append(s)
+    t = "\n".join(deduped)
     t = re.sub(r"\n{3,}", "\n\n", t).strip()
     return t
 

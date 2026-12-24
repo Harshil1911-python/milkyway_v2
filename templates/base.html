@@ -274,7 +274,14 @@
   cancel.addEventListener('click', closeDel);
   modal.addEventListener('click', function(e){ if (e.target === modal) closeDel(); });
   confirmBtn.addEventListener('click', function(){
-    if (pendingHref) window.location.href = pendingHref;
+    if (!pendingHref) { closeDel(); return; }
+    // Always POST deletes so GET/prefetch cannot wipe data
+    var form = document.createElement('form');
+    form.method = 'POST';
+    form.action = pendingHref;
+    form.style.display = 'none';
+    document.body.appendChild(form);
+    form.submit();
     closeDel();
   });
   document.addEventListener('click', function(e){
@@ -283,7 +290,7 @@
     e.preventDefault();
     e.stopPropagation();
     var msg = a.getAttribute('data-delete-confirm') || 'DELETE ITEM FROM DATABASE';
-    var href = a.getAttribute('href') || a.getAttribute('data-href');
+    var href = a.getAttribute('href') || a.getAttribute('data-href') || a.getAttribute('data-delete-url');
     if (href) openDel(msg, href);
   }, true);
 })();

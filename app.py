@@ -132,6 +132,9 @@ def _ensure_user_columns_conn(db):
         if 'hub_pushed' not in mem_cols:
             db.execute('ALTER TABLE memories ADD COLUMN hub_pushed INTEGER DEFAULT 0')
             changed = True
+        if 'indexed' not in mem_cols:
+            db.execute('ALTER TABLE memories ADD COLUMN indexed INTEGER DEFAULT 0')
+            changed = True
         ns_cols = {r[1] for r in db.execute('PRAGMA table_info(namespaces)').fetchall()}
         if 'user_id' not in ns_cols:
             db.execute('ALTER TABLE namespaces ADD COLUMN user_id INTEGER')
@@ -880,13 +883,25 @@ def memories():
         if edit_mem:
             view = 'add'
     default_memory_id = 'milk_' + secrets.token_hex(4)
+    # Normalize rows to dicts so missing columns never crash Jinja
+    safe_mems = []
+    for m in mems:
+        try:
+            d = dict(m)
+        except Exception:
+            d = m if isinstance(m, dict) else {}
+        d.setdefault('indexed', 0)
+        d.setdefault('title', 'Untitled')
+        d.setdefault('memory_id', '')
+        d.setdefault('namespace', d.get('project') or 'General')
+        safe_mems.append(d)
     return render_template(
         'memories.html',
-        memories=mems,
+        memories=safe_mems,
         projects=db.execute('SELECT name FROM projects ORDER BY name').fetchall(),
         namespaces=namespaces,
         view=view,
-        edit_mem=edit_mem,
+        edit_mem=dict(edit_mem) if edit_mem else None,
         default_memory_id=default_memory_id,
     )
 
@@ -1072,21 +1087,41 @@ def memory_detail(id):
     return render_template('memory_detail.html', mem=dict(mem), chunks=chunks)
 
 
-@app.route('/memories/delete/<int:id>')
+@app.route('/memories/delete/<int:id>', methods=['POST'])
 @login_required
 def delete_memory(id):
+    """POST-only so link prefetch / accidental GET cannot wipe memories."""
     db = get_db()
     user = get_current_user()
     uid = user['id'] if user else None
     if uid is not None:
-        mem = db.execute('SELECT title FROM memories WHERE id=? AND user_id=?', (id, uid)).fetchone()
+        mem = db.execute(
+            'SELECT title FROM memories WHERE id=? AND (user_id=? OR user_id IS NULL)',
+            (id, uid),
+        ).fetchone()
     else:
         mem = db.execute('SELECT title FROM memories WHERE id=?', (id,)).fetchone()
     if mem:
+        try:
+            db.execute('DELETE FROM memory_chunks WHERE memory_id = ?', (id,))
+        except Exception:
+            pass
+        try:
+            from core.document_indexer import remove_memory_index
+            remove_memory_index(id)
+        except Exception as ie:
+            print('[milkyway] vector delete skip:', ie)
         db.execute('DELETE FROM memories WHERE id=?', (id,))
         db.commit()
+        try:
+            from core.llm_memory import set_setting
+            set_setting(db, f'memory_summary_{id}', '')
+        except Exception:
+            pass
         log_activity('Memory', f'Deleted: {mem["title"]}')
         flash('Memory deleted', 'success')
+    else:
+        flash('Memory not found', 'error')
     return redirect(url_for('memories', view='all'))
 
 
@@ -1169,13 +1204,38 @@ def generate_memory_chunks(id):
                 (id, i, chunk),
             )
         try:
+            # indexing flag for retrieval
+            cols = {r[1] for r in db.execute('PRAGMA table_info(memories)').fetchall()}
+            if 'indexed' not in cols:
+                db.execute('ALTER TABLE memories ADD COLUMN indexed INTEGER DEFAULT 0')
             db.execute(
-                'UPDATE memories SET updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+                'UPDATE memories SET updated_at = CURRENT_TIMESTAMP, indexed = 1 WHERE id = ?',
                 (id,),
             )
         except Exception:
-            pass
+            try:
+                db.execute(
+                    'UPDATE memories SET updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+                    (id,),
+                )
+            except Exception:
+                pass
         db.commit()
+        # Local vector index (ChromaDB + MiniLM) — never calls external APIs
+        try:
+            from core.document_indexer import index_memory_chunks
+            md = dict(mem) if mem else {}
+            index_memory_chunks(
+                id,
+                title,
+                chunks,
+                memory_id=md.get('memory_id') or '',
+                namespace=md.get('namespace') or md.get('project') or '',
+                source_url='',
+                category='memory',
+            )
+        except Exception as ie:
+            print('[milkyway] vector index skip:', ie)
     except Exception as e2:
         flash(f'Could not generate chunks: {e2}', 'error')
         return redirect(url_for('memory_detail', id=id))
@@ -1184,6 +1244,51 @@ def generate_memory_chunks(id):
     except Exception:
         pass
     flash(f'Generated {len(chunks)} semantic chunk(s).', 'success')
+    return redirect(url_for('memory_chunks', id=id))
+
+
+
+
+@app.route('/memories/<int:id>/chunks/<int:index>/edit', methods=['POST'])
+@login_required
+def edit_memory_chunk(id, index):
+    """Edit an existing chunk by index (1-based)."""
+    ensure_user_columns()
+    db = get_db()
+    user = get_current_user()
+    uid = user['id'] if user else None
+    body = (request.form.get('chunk_body') or request.form.get('content') or '').strip()
+    title = (request.form.get('chunk_title') or '').strip()
+    if not body:
+        flash('Chunk content is required', 'error')
+        return redirect(url_for('memory_chunks', id=id))
+    if uid is not None:
+        mem = db.execute(
+            'SELECT id FROM memories WHERE id = ? AND (user_id = ? OR user_id IS NULL)',
+            (id, uid),
+        ).fetchone()
+    else:
+        mem = db.execute('SELECT id FROM memories WHERE id = ?', (id,)).fetchone()
+    if not mem:
+        flash('Memory not found', 'error')
+        return redirect(url_for('memories'))
+    content = (title + '\n\n' + body).strip() if title else body
+    try:
+        row = db.execute(
+            'SELECT id FROM memory_chunks WHERE memory_id = ? AND chunk_index = ?',
+            (id, index),
+        ).fetchone()
+        if not row:
+            flash('Chunk not found', 'error')
+            return redirect(url_for('memory_chunks', id=id))
+        db.execute(
+            'UPDATE memory_chunks SET content = ? WHERE memory_id = ? AND chunk_index = ?',
+            (content, id, index),
+        )
+        db.commit()
+        flash(f'Chunk {index} updated.', 'success')
+    except Exception as e:
+        flash(f'Could not update chunk: {e}', 'error')
     return redirect(url_for('memory_chunks', id=id))
 
 
@@ -1313,6 +1418,144 @@ def memory_summary(id):
         summary=summary,
         error=error,
     )
+
+
+
+@app.route('/api/memories/merge-duplicates', methods=['POST'])
+@login_required
+def api_merge_duplicates():
+    """AI/heuristic: find near-duplicate memories, merge content, delete extras."""
+    ensure_user_columns()
+    db = get_db()
+    user = get_current_user()
+    uid = user['id'] if user else None
+    data = request.get_json(silent=True) or {}
+    if (data.get('confirm') or '').strip() != 'Merge Memory':
+        return {'ok': False, 'error': 'Type Merge Memory to confirm'}, 400
+
+    if uid is not None:
+        rows = db.execute(
+            'SELECT * FROM memories WHERE user_id = ? OR user_id IS NULL ORDER BY id',
+            (uid,),
+        ).fetchall()
+    else:
+        rows = db.execute('SELECT * FROM memories ORDER BY id').fetchall()
+    mems = [dict(r) for r in rows]
+    if len(mems) < 2:
+        return {'ok': True, 'message': 'No duplicates found (need at least 2 memories).', 'removed': 0, 'groups': 0}
+
+    import hashlib, re
+    from collections import defaultdict
+
+    def norm(s):
+        s = re.sub(r'\s+', ' ', (s or '').lower()).strip()
+        s = re.sub(r'[^a-z0-9 ]', '', s)
+        return s
+
+    def tokens(s):
+        return set(norm(s).split())
+
+    def similar(a, b):
+        # Title similarity or content fingerprint overlap
+        ta, tb = norm(a.get('title') or ''), norm(b.get('title') or '')
+        if ta and tb and (ta == tb or ta in tb or tb in ta):
+            return True
+        ca, cb = tokens((a.get('content') or '')[:2000]), tokens((b.get('content') or '')[:2000])
+        if not ca or not cb:
+            return False
+        inter = len(ca & cb)
+        union = len(ca | cb) or 1
+        jacc = inter / union
+        if jacc >= 0.55:
+            return True
+        # same namespace + high word overlap on titles
+        na = (a.get('namespace') or a.get('project') or '').lower()
+        nb = (b.get('namespace') or b.get('project') or '').lower()
+        if na and na == nb and ta and tb:
+            tta, ttb = set(ta.split()), set(tb.split())
+            if tta and ttb and len(tta & ttb) / max(len(tta | ttb), 1) >= 0.5:
+                return True
+        return False
+
+    # Union-find style groups
+    parent = {m['id']: m['id'] for m in mems}
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def union(a, b):
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[rb] = ra
+
+    for i in range(len(mems)):
+        for j in range(i + 1, len(mems)):
+            if similar(mems[i], mems[j]):
+                union(mems[i]['id'], mems[j]['id'])
+
+    groups = defaultdict(list)
+    by_id = {m['id']: m for m in mems}
+    for m in mems:
+        groups[find(m['id'])].append(m)
+
+    removed = 0
+    merged_groups = 0
+    for gid, members in groups.items():
+        if len(members) < 2:
+            continue
+        merged_groups += 1
+        # Keep lowest id as primary
+        members.sort(key=lambda x: x['id'])
+        primary = members[0]
+        titles = []
+        parts = []
+        seen = set()
+        for m in members:
+            tit = (m.get('title') or '').strip()
+            if tit and tit not in titles:
+                titles.append(tit)
+            c = (m.get('content') or '').strip()
+            if not c:
+                continue
+            fp = hashlib.sha1(norm(c).encode()).hexdigest()[:16]
+            if fp in seen:
+                continue
+            seen.add(fp)
+            parts.append(c)
+        new_title = (titles[0] if titles else 'Merged')[:20]
+        new_content = '\n\n---\n\n'.join(parts)
+        db.execute(
+            'UPDATE memories SET title=?, content=?, updated_at=CURRENT_TIMESTAMP, indexed=0 WHERE id=?',
+            (new_title, new_content, primary['id']),
+        )
+        try:
+            db.execute('DELETE FROM memory_chunks WHERE memory_id = ?', (primary['id'],))
+        except Exception:
+            pass
+        for m in members[1:]:
+            try:
+                db.execute('DELETE FROM memory_chunks WHERE memory_id = ?', (m['id'],))
+            except Exception:
+                pass
+            db.execute('DELETE FROM memories WHERE id = ?', (m['id'],))
+            removed += 1
+    db.commit()
+    try:
+        log_activity('Memory', 'AI merge: %s groups, %s removed' % (merged_groups, removed))
+    except Exception:
+        pass
+    if removed == 0:
+        return {'ok': True, 'message': 'No duplicate memories detected.', 'removed': 0, 'groups': 0}
+    return {
+        'ok': True,
+        'message': 'Merged %s group(s), removed %s duplicate(s). Re-generate chunks if needed.' % (merged_groups, removed),
+        'removed': removed,
+        'groups': merged_groups,
+    }
+
 
 
 @app.route('/memories/merge', methods=['GET', 'POST'])
@@ -2327,6 +2570,167 @@ def api_add_memory():
 
 
 
+
+@app.route('/api/extract-file', methods=['POST'])
+@login_required
+def api_extract_file():
+    """Extract text from uploaded files (pdf, images via OCR, office, text)."""
+    import io, re
+    f = request.files.get('file') or request.files.get('files')
+    if not f or not f.filename:
+        return {'ok': False, 'error': 'No file uploaded'}, 400
+    name = f.filename
+    ext = (name.rsplit('.', 1)[-1] if '.' in name else '').lower()
+    data = f.read()
+    if not data:
+        return {'ok': False, 'error': 'Empty file'}, 400
+    text = ''
+    errors = []
+
+    def extract_pdf(blob: bytes) -> str:
+        parts = []
+        # 1) pypdf
+        try:
+            from pypdf import PdfReader
+            reader = PdfReader(io.BytesIO(blob))
+            for page in reader.pages:
+                parts.append(page.extract_text() or '')
+            out = '\n\n'.join(parts).strip()
+            if out:
+                return out
+        except Exception as e:
+            errors.append('pypdf: %s' % e)
+        # 2) PyPDF2
+        try:
+            from PyPDF2 import PdfReader as R2
+            reader = R2(io.BytesIO(blob))
+            parts = [(pg.extract_text() or '') for pg in reader.pages]
+            out = '\n\n'.join(parts).strip()
+            if out:
+                return out
+        except Exception as e:
+            errors.append('PyPDF2: %s' % e)
+        # 3) pdfminer.six
+        try:
+            from pdfminer.high_level import extract_text as pdfminer_extract
+            out = (pdfminer_extract(io.BytesIO(blob)) or '').strip()
+            if out:
+                return out
+        except Exception as e:
+            errors.append('pdfminer: %s' % e)
+        return ''
+
+    def extract_image_ocr(blob: bytes) -> str:
+        # Prefer pytesseract (local OCR) — never send image to external APIs
+        try:
+            from PIL import Image
+            import pytesseract
+            img = Image.open(io.BytesIO(blob))
+            if img.mode not in ('RGB', 'L'):
+                img = img.convert('RGB')
+            out = (pytesseract.image_to_string(img) or '').strip()
+            if out:
+                return out
+        except Exception as e:
+            errors.append('ocr: %s' % e)
+        return ''
+
+    try:
+        if ext in ('txt', 'md', 'csv', 'json', 'log', 'html', 'htm', 'rtf'):
+            text = data.decode('utf-8', errors='replace')
+            if ext in ('html', 'htm'):
+                text = re.sub(r'(?is)<script[^>]*>.*?</script>', ' ', text)
+                text = re.sub(r'(?is)<style[^>]*>.*?</style>', ' ', text)
+                text = re.sub(r'<[^>]+>', ' ', text)
+                text = re.sub(r'\s+', ' ', text)
+        elif ext == 'pdf':
+            text = extract_pdf(data)
+            if not text:
+                return {
+                    'ok': False,
+                    'error': 'PDF text extract failed. File may be scanned/image-only. '
+                             'Install pdfminer.six or upload a text-based PDF. Details: '
+                             + '; '.join(errors)[:240],
+                }, 400
+        elif ext in ('png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'tif', 'tiff'):
+            text = extract_image_ocr(data)
+            if not text:
+                return {
+                    'ok': False,
+                    'error': 'Image OCR found no text. Install local OCR: pip install pytesseract pillow '
+                             'and the Tesseract binary. Details: ' + '; '.join(errors)[:200],
+                }, 400
+        elif ext in ('docx',):
+            try:
+                import zipfile
+                with zipfile.ZipFile(io.BytesIO(data)) as z:
+                    xml = z.read('word/document.xml').decode('utf-8', errors='replace')
+                text = re.sub(r'<w:tab[^/]*/>', '\t', xml)
+                text = re.sub(r'</w:p>', '\n', text)
+                text = re.sub(r'<[^>]+>', '', text)
+                text = re.sub(r'\n{3,}', '\n\n', text).strip()
+            except Exception as e:
+                return {'ok': False, 'error': 'DOCX extract failed: %s' % e}, 400
+        elif ext in ('xlsx', 'xls'):
+            try:
+                import openpyxl
+                wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+                rows = []
+                for ws in wb.worksheets:
+                    for row in ws.iter_rows(values_only=True):
+                        cells = [str(c) for c in row if c is not None and str(c).strip()]
+                        if cells:
+                            rows.append(', '.join(cells))
+                text = '\n'.join(rows)
+            except Exception as e:
+                # fallback: try csv-ish decode
+                try:
+                    text = data.decode('utf-8', errors='replace')
+                except Exception:
+                    return {'ok': False, 'error': 'Spreadsheet extract failed: %s' % e}, 400
+        else:
+            try:
+                text = data.decode('utf-8')
+            except Exception:
+                return {'ok': False, 'error': 'Unsupported file type: .%s' % ext}, 400
+    except Exception as e:
+        return {'ok': False, 'error': str(e)[:240]}, 400
+
+    text = (text or '').strip()
+    if not text:
+        return {'ok': False, 'error': 'No text extracted from file'}, 400
+    try:
+        from core.chunking import clean_text
+        cleaned = clean_text(text)
+        if cleaned:
+            text = cleaned
+    except Exception:
+        pass
+    title = name.rsplit('.', 1)[0].replace('_', ' ').replace('-', ' ')[:80]
+    organize = (request.form.get('organize') or '1') == '1'
+    chunks = []
+    if organize:
+        try:
+            from core.llm_memory import organize_and_chunk_text
+            db = get_db()
+            title2, organized, chunks = organize_and_chunk_text(
+                db, title, text[:14000], source_url='file://%s' % name
+            )
+            if organized:
+                text = organized
+                title = title2 or title
+        except Exception as e:
+            print('[milkyway] extract-file organize:', e)
+    return {
+        'ok': True,
+        'title': title,
+        'content': text,
+        'chunks': chunks[:24],
+        'filename': name,
+        'chars': len(text),
+    }
+
+
 @app.route('/api/fetch-url', methods=['POST'])
 def api_fetch_url():
     """Fetch one or more webpages; organize + semantic-chunk with configured LLM."""
@@ -2390,14 +2794,24 @@ def api_fetch_url():
                     title2, organized, chunks = organize_and_chunk_text(db, title, body, source_url=url)
                 else:
                     title2, organized, chunks = title, body, []
+                # Final display cleanup: dense readable prose
+                try:
+                    from core.chunking import clean_text
+                    organized = clean_text(organized or '')
+                except Exception:
+                    organized = (organized or '').strip()
                 results.append({
                     'url': url, 'ok': True, 'title': title2, 'content': organized,
                     'chunks': chunks, 'chars': len(organized or ''),
                 })
                 titles.append(title2 or title or url)
-                combined_parts.append('## %s\nSource: %s\n\n%s' % (title2 or title or url, url, organized))
+                header = (title2 or title or url).strip()
+                block = organized
+                if header and not organized.lower().startswith(header.lower()[:20].lower()):
+                    block = header + '\n\n' + organized
+                combined_parts.append(block)
                 for c in chunks:
-                    all_chunks.append('[%s] %s' % (title2 or title, c))
+                    all_chunks.append(c)
             except Exception as e:
                 results.append({'url': url, 'ok': False, 'error': str(e)[:200]})
 
@@ -2412,11 +2826,96 @@ def api_fetch_url():
     }
 
 
+
+
+@app.route('/api/vector/status')
+@login_required
+def api_vector_status():
+    from core.embedding_engine import embedding_status, chroma_persist_dir
+    from core.vector_database import chroma_status
+    return {
+        'ok': True,
+        'embedding': embedding_status(),
+        'chroma': chroma_status(),
+        'persist_dir': str(chroma_persist_dir()),
+    }
+
+
+@app.route('/api/vector/search', methods=['POST'])
+@login_required
+def api_vector_search():
+    """Local hybrid search (Chroma + BM25). No external APIs."""
+    data = request.get_json(silent=True) or {}
+    q = (data.get('query') or data.get('q') or '').strip()
+    if not q:
+        return {'ok': False, 'error': 'query required'}, 400
+    top_k = int(data.get('top_k') or data.get('k') or 8)
+    min_score = float(data.get('min_score') or 0.15)
+    memory_id = data.get('memory_id')
+    namespace = data.get('namespace')
+    try:
+        from core.hybrid_search import hybrid_search
+        hits = hybrid_search(
+            q,
+            top_k=top_k,
+            min_score=min_score,
+            memory_id=str(memory_id) if memory_id else None,
+            namespace=namespace,
+        )
+        return {'ok': True, 'query': q, 'count': len(hits), 'results': hits}
+    except Exception as e:
+        return {'ok': False, 'error': str(e)[:300]}, 400
+
+
+@app.route('/api/vector/reindex/<int:id>', methods=['POST'])
+@login_required
+def api_vector_reindex(id):
+    ensure_user_columns()
+    db = get_db()
+    user = get_current_user()
+    uid = user['id'] if user else None
+    if uid is not None:
+        mem = db.execute(
+            'SELECT * FROM memories WHERE id=? AND (user_id=? OR user_id IS NULL)',
+            (id, uid),
+        ).fetchone()
+    else:
+        mem = db.execute('SELECT * FROM memories WHERE id=?', (id,)).fetchone()
+    if not mem:
+        return {'ok': False, 'error': 'Memory not found'}, 404
+    try:
+        chunks = [
+            r['content']
+            for r in db.execute(
+                'SELECT content FROM memory_chunks WHERE memory_id=? ORDER BY chunk_index',
+                (id,),
+            ).fetchall()
+        ]
+    except Exception:
+        chunks = []
+    if not chunks and mem['content']:
+        chunks = [mem['content']]
+    try:
+        from core.document_indexer import index_memory_chunks
+        res = index_memory_chunks(
+            id,
+            mem['title'] or '',
+            chunks,
+            memory_id=mem['memory_id'] or '',
+            namespace=mem['namespace'] or mem['project'] or '',
+        )
+        return {'ok': True, **res}
+    except Exception as e:
+        return {'ok': False, 'error': str(e)[:300]}, 400
+
+
+
 @app.route('/api/playground/chat', methods=['POST'])
 @login_required
 def api_playground_chat():
-    """Chat using configured LLM + existing memories as context."""
+    """Chat with full memory awareness + optional create memory/namespace actions."""
     from core.llm_memory import call_llm, llm_settings
+    import re, json as _json
     data = request.get_json(silent=True) or {}
     message = (data.get('message') or data.get('prompt') or '').strip()
     if not message:
@@ -2424,28 +2923,136 @@ def api_playground_chat():
     use_memory = data.get('use_memory', True)
     user = get_current_user()
     uid = user['id'] if user else None
+    db = get_db()
+    ensure_user_columns(db)
+
     context_bits = []
+    ns_bits = []
+    mem_count = 0
     if use_memory:
         try:
-            for m in list_user_memories(uid, limit=12):
+            mems = list_user_memories(uid, limit=80)
+            mem_count = len(mems)
+            for m in mems:
                 try:
-                    title = m['title']
-                    content = m['content'] or ''
+                    mid = m['id']
+                    title = m['title'] or 'Untitled'
+                    ns = m['namespace'] or m['project'] or 'General'
+                    milk = m['memory_id'] or ''
+                    indexed = int(m['indexed'] or 0) if 'indexed' in m.keys() else 0
                 except Exception:
-                    title, content = '', ''
-                snippet = (content or '')[:800]
-                if title or snippet:
-                    context_bits.append('- %s: %s' % (title, snippet))
+                    try:
+                        d = dict(m)
+                        mid = d.get('id')
+                        title = d.get('title') or 'Untitled'
+                        ns = d.get('namespace') or d.get('project') or 'General'
+                        milk = d.get('memory_id') or ''
+                        indexed = int(d.get('indexed') or 0)
+                    except Exception:
+                        continue
+                # Prefer indexed chunks (cheaper / more relevant) over full body
+                body = ''
+                if indexed:
+                    try:
+                        ch = db.execute(
+                            'SELECT content FROM memory_chunks WHERE memory_id = ? ORDER BY chunk_index LIMIT 8',
+                            (mid,),
+                        ).fetchall()
+                        if ch:
+                            body = ' | '.join((r[0] or '')[:400] for r in ch)
+                    except Exception:
+                        body = ''
+                if not body:
+                    try:
+                        body = (m['content'] or '')[:900]
+                    except Exception:
+                        body = (dict(m).get('content') or '')[:900]
+                context_bits.append(
+                    'id=%s | %s | ns=%s | %s | %s' % (mid, milk, ns, title, body)
+                )
         except Exception as e:
             print('[milkyway] playground memory load:', e)
-    system = (
-        'You are Milkyway Playground. Answer using the user memory context when relevant. '
-        'If the context does not contain the answer, say so and answer carefully from general knowledge.'
-    )
-    if context_bits:
-        system += '\n\nMemory context:\n' + '\n'.join(context_bits)
+        try:
+            if uid is not None:
+                nss = db.execute(
+                    'SELECT name, namespace_id FROM namespaces WHERE user_id = ? OR user_id IS NULL ORDER BY name LIMIT 40',
+                    (uid,),
+                ).fetchall()
+            else:
+                nss = db.execute('SELECT name, namespace_id FROM namespaces ORDER BY name LIMIT 40').fetchall()
+            for n in nss:
+                ns_bits.append('%s (%s)' % (n['name'], n['namespace_id'] or ''))
+        except Exception:
+            pass
+
+    hybrid_bits = []
     try:
-        db = get_db()
+        import re as _re
+        from core.hybrid_search import hybrid_search
+        milk_ids = _re.findall(r'\bmilk_[a-zA-Z0-9]+\b', message)
+        ns_ids = _re.findall(r'\bns_[a-zA-Z0-9]+\b', message)
+        mem_pk = None
+        ns_name = None
+        if milk_ids:
+            row = db.execute(
+                'SELECT id, title, namespace, project FROM memories WHERE memory_id = ? LIMIT 1',
+                (milk_ids[0],),
+            ).fetchone()
+            if row:
+                mem_pk = str(row['id'])
+                hybrid_bits.append('Scoped to memory %s (%s)' % (milk_ids[0], row['title']))
+        if ns_ids and not mem_pk:
+            row = db.execute(
+                'SELECT name FROM namespaces WHERE namespace_id = ? LIMIT 1',
+                (ns_ids[0],),
+            ).fetchone()
+            if row:
+                ns_name = row['name']
+                hybrid_bits.append('Scoped to namespace %s (%s)' % (ns_ids[0], ns_name))
+            else:
+                ns_name = ns_ids[0]
+        hits = hybrid_search(
+            message,
+            top_k=8,
+            min_score=0.1,
+            memory_id=mem_pk,
+            namespace=ns_name,
+        )
+        for h in hits:
+            meta = h.get('metadata') or {}
+            hybrid_bits.append(
+                '[score=%.2f | %s | milk=%s | chunk %s]\n%s'
+                % (
+                    float(h.get('score') or 0),
+                    meta.get('title') or '',
+                    meta.get('memory_key') or meta.get('memory_id') or '',
+                    meta.get('chunk_index') or '',
+                    (h.get('document') or '')[:900],
+                )
+            )
+    except Exception as he:
+        print('[milkyway] hybrid search skip:', he)
+
+    system = (
+        'You are Milkyway Playground — an assistant with full access to the user\'s knowledge base.\n'
+        'You know every memory and namespace listed below (including items previously stored or synced).\n'
+        'Prefer indexed chunk summaries when answering to stay accurate and concise.\n'
+        'If the user asks you to create a memory or namespace, reply with a short confirmation AND include a single JSON action block on its own line in this exact form:\n'
+        'ACTION:{"type":"create_memory","title":"...","content":"...","namespace":"General"}\n'
+        'or ACTION:{"type":"create_namespace","name":"..."}\n'
+        'Only emit ACTION when the user clearly requests creation. Never invent ACTION for normal Q&A.\n'
+        'Do not claim you cannot create things — the system will execute valid ACTION blocks.'
+    )
+    if ns_bits:
+        system += '\n\nNamespaces (%s):\n' % len(ns_bits) + '\n'.join(ns_bits)
+    if hybrid_bits:
+        system += '\n\nTop hybrid search hits (local Chroma+BM25):\n' + '\n'.join(hybrid_bits)
+    if context_bits:
+        system += '\n\nMemories (%s) — use these as ground truth:\n' % mem_count + '\n'.join(context_bits)
+    else:
+        system += '\n\n(No memories stored yet.)'
+
+    try:
         ov_model = (data.get('model') or '').strip() or None
         ov_key = (data.get('api_key') or '').strip() or None
         ov_base = (data.get('base_url') or '').strip() or None
@@ -2461,8 +3068,62 @@ def api_playground_chat():
             api_key=ov_key,
             base_url=ov_base,
         )
+        actions = []
+        # Execute ACTION blocks
+        for match in re.finditer(r'ACTION:\s*(\{.*?\})', reply or '', re.S):
+            try:
+                act = _json.loads(match.group(1))
+            except Exception:
+                continue
+            atype = (act.get('type') or '').strip()
+            if atype == 'create_memory':
+                title = (act.get('title') or 'Untitled')[:20]
+                content = (act.get('content') or '').strip()
+                ns = (act.get('namespace') or 'General')[:20]
+                milk_id = 'milk_' + secrets.token_hex(4)
+                try:
+                    db.execute(
+                        'INSERT INTO memories (memory_id, title, content, source_ai, project, namespace, user_id, indexed) VALUES (?,?,?,?,?,?,?,0)',
+                        (milk_id, title, content, 'Playground', ns, ns, uid),
+                    )
+                    db.commit()
+                    actions.append({'type': 'create_memory', 'title': title, 'memory_id': milk_id})
+                except Exception as e:
+                    actions.append({'type': 'create_memory', 'error': str(e)[:120]})
+            elif atype == 'create_namespace':
+                name = (act.get('name') or '').strip()[:20]
+                if name:
+                    ns_id = 'ns_' + secrets.token_hex(2)
+                    try:
+                        db.execute(
+                            'INSERT INTO namespaces (namespace_id, name, user_id) VALUES (?,?,?)',
+                            (ns_id, name, uid),
+                        )
+                        db.commit()
+                        actions.append({'type': 'create_namespace', 'name': name, 'namespace_id': ns_id})
+                    except Exception as e:
+                        actions.append({'type': 'create_namespace', 'error': str(e)[:120]})
+        # Strip ACTION lines from visible reply
+        clean_reply = re.sub(r'ACTION:\s*\{.*?\}\s*', '', reply or '', flags=re.S).strip()
+        if actions:
+            notes = []
+            for a in actions:
+                if a.get('error'):
+                    notes.append('Could not %s: %s' % (a.get('type'), a['error']))
+                elif a.get('type') == 'create_memory':
+                    notes.append('Created memory “%s” (%s).' % (a.get('title'), a.get('memory_id')))
+                elif a.get('type') == 'create_namespace':
+                    notes.append('Created namespace “%s”.' % a.get('name'))
+            if notes:
+                clean_reply = (clean_reply + '\n\n' + '\n'.join(notes)).strip()
         used_model = ov_model or llm_settings(db)['model']
-        return {'ok': True, 'reply': reply, 'model': used_model, 'memories_used': len(context_bits)}
+        return {
+            'ok': True,
+            'reply': clean_reply,
+            'model': used_model,
+            'memories_used': mem_count,
+            'actions': actions,
+        }
     except Exception as e:
         return {'ok': False, 'error': str(e)[:300]}, 400
 

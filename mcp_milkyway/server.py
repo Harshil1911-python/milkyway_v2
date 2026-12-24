@@ -60,7 +60,8 @@ _server_kwargs = {
         "- If you need to re-chunk an existing Hub memory, call rechunk_memory(memory_id).\n\n"
         "ONGOING:\n"
         "- Before answering about past facts, preferences, projects, or namespaces: "
-        "call search_memories or list_memories_in_namespace or load_hub_context.\n"
+        "call search_memories (semantic hybrid) or retrieve_memory(milk_id) or "
+        "retrieve_namespace(ns_id) or list_memories_in_namespace or load_hub_context.\n"        "- When the user gives a milk_* or ns_* id, call retrieve_memory / retrieve_namespace.\n"
         "- Always set source_ai to your own name (e.g. Claude, ChatGPT, Grok).\n"
         "- Memories pushed to the Hub are shared with every AI connected to this server."
     ),
@@ -149,6 +150,11 @@ def save_memory(
         total = conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0]
     finally:
         conn.close()
+    try:
+        from core.document_indexer import index_memory_chunks
+        index_memory_chunks(mem_id, title, chunks, namespace=namespace, category="mcp")
+    except Exception as e:
+        print("[milkyway-mcp] vector index skip:", e)
     _log("Memory", f"MCP save by {user.get('email')}: {title} [{namespace}] ({len(chunks)} chunks)")
     return {
         "ok": True,
@@ -167,39 +173,249 @@ def save_memory(
 
 @mcp.tool()
 def search_memories(query: str, limit: int = 10, namespace: Optional[str] = None) -> dict:
-    """Search shared Milkyway memories by keyword (includes semantic chunks and namespaces)."""
+    """Semantic + keyword search over Hub memories (local Chroma hybrid when available).
+
+    Prefer this when the user asks a question, even if wording differs from stored text.
+    Optionally pass a namespace name to focus results.
+    """
     get_user()
     init_app_tables()
-    like = f"%{(query or '').strip()}%"
+    q = (query or "").strip()
     limit = max(1, min(int(limit or 10), 50))
     ns = (namespace or "").strip() or None
+
+    # 1) Hybrid vector search (local embeddings + BM25)
+    hybrid_hits = []
+    try:
+        from core.hybrid_search import hybrid_search
+        # Resolve namespace filter: name or ns_ id
+        ns_filter = None
+        mem_pk_filter = None
+        if ns:
+            if ns.lower().startswith("ns_"):
+                conn = connect()
+                try:
+                    row = conn.execute(
+                        "SELECT name FROM namespaces WHERE namespace_id = ? LIMIT 1", (ns,)
+                    ).fetchone()
+                    ns_filter = row["name"] if row else ns
+                finally:
+                    conn.close()
+            else:
+                ns_filter = ns
+        hybrid_hits = hybrid_search(
+            q, top_k=limit, min_score=0.12, namespace=ns_filter, memory_id=mem_pk_filter
+        )
+    except Exception as e:
+        hybrid_hits = []
+        print("[milkyway-mcp] hybrid search skip:", e)
+
+    # 2) SQL keyword fallback / supplement
+    like = f"%{q}%"
     conn = connect()
     try:
         if ns:
             rows = conn.execute(
-                """SELECT DISTINCT m.id, m.title, m.content, m.source_ai, m.project, m.namespace, m.created_at
+                """SELECT DISTINCT m.id, m.memory_id, m.title, m.content, m.source_ai, m.project, m.namespace, m.created_at
                    FROM memories m
                    LEFT JOIN memory_chunks c ON c.memory_id = m.id
-                   WHERE (m.namespace = ? OR m.project = ?)
-                     AND (m.title LIKE ? OR m.content LIKE ? OR m.source_ai LIKE ?
+                   WHERE (m.namespace = ? OR m.project = ? OR m.namespace LIKE ? OR m.project LIKE ?)
+                     AND (m.title LIKE ? OR m.content LIKE ? OR m.memory_id LIKE ?
                           OR m.project LIKE ? OR m.namespace LIKE ? OR c.content LIKE ?)
                    ORDER BY m.created_at DESC LIMIT ?""",
-                (ns, ns, like, like, like, like, like, like, limit),
+                (ns, ns, f"%{ns}%", f"%{ns}%", like, like, like, like, like, like, limit),
             ).fetchall()
         else:
             rows = conn.execute(
-                """SELECT DISTINCT m.id, m.title, m.content, m.source_ai, m.project, m.namespace, m.created_at
+                """SELECT DISTINCT m.id, m.memory_id, m.title, m.content, m.source_ai, m.project, m.namespace, m.created_at
                    FROM memories m
                    LEFT JOIN memory_chunks c ON c.memory_id = m.id
-                   WHERE m.title LIKE ? OR m.content LIKE ? OR m.source_ai LIKE ? OR m.project LIKE ?
-                      OR m.namespace LIKE ? OR c.content LIKE ?
+                   WHERE m.title LIKE ? OR m.content LIKE ? OR m.memory_id LIKE ?
+                      OR m.project LIKE ? OR m.namespace LIKE ? OR c.content LIKE ?
                    ORDER BY m.created_at DESC LIMIT ?""",
                 (like, like, like, like, like, like, limit),
             ).fetchall()
-        items = [dict(r) for r in rows]
+        sql_items = [dict(r) for r in rows]
     finally:
         conn.close()
-    return {"ok": True, "query": query, "namespace": ns, "count": len(items), "memories": items}
+
+    # Build curated chunk results from hybrid
+    chunks_out = []
+    for h in hybrid_hits:
+        meta = h.get("metadata") or {}
+        chunks_out.append({
+            "chunk_id": h.get("id"),
+            "text": h.get("document") or "",
+            "score": round(float(h.get("score") or 0), 4),
+            "title": meta.get("title") or "",
+            "memory_id": meta.get("memory_key") or meta.get("memory_id") or "",
+            "namespace": meta.get("namespace") or "",
+            "chunk_index": meta.get("chunk_index"),
+            "source": h.get("source") or "hybrid",
+        })
+
+    return {
+        "ok": True,
+        "query": q,
+        "namespace": ns,
+        "retrieval": "hybrid+sql" if hybrid_hits else "sql",
+        "relevant_chunks": chunks_out,
+        "count": len(chunks_out) or len(sql_items),
+        "memories": sql_items,
+        "hint": "Use relevant_chunks for answering; they are ranked by semantic+keyword relevance.",
+    }
+
+
+@mcp.tool()
+def retrieve_memory(id_or_key: str, query: str = "", limit: int = 8) -> dict:
+    """Retrieve curated content for a milk_* memory id, numeric id, or free-text query scoped to that memory.
+
+    Pass milk_xxxxxxxx or the numeric DB id. Optional query ranks the most relevant chunks via local vector search.
+    """
+    get_user()
+    init_app_tables()
+    key = (id_or_key or "").strip()
+    if not key:
+        return {"ok": False, "error": "id_or_key is required (milk_… or numeric id)"}
+    limit = max(1, min(int(limit or 8), 30))
+    conn = connect()
+    try:
+        if key.isdigit():
+            row = conn.execute("SELECT * FROM memories WHERE id = ?", (int(key),)).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT * FROM memories WHERE memory_id = ? OR title = ? LIMIT 1",
+                (key, key),
+            ).fetchone()
+        if not row:
+            return {"ok": False, "error": f"Memory not found: {key}"}
+        mem = dict(row)
+        chunks = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT chunk_index, content FROM memory_chunks WHERE memory_id = ? ORDER BY chunk_index",
+                (mem["id"],),
+            ).fetchall()
+        ]
+    finally:
+        conn.close()
+
+    relevant = []
+    q = (query or "").strip()
+    try:
+        from core.hybrid_search import hybrid_search
+        hits = hybrid_search(
+            q or (mem.get("title") or "overview"),
+            top_k=limit,
+            min_score=0.05,
+            memory_id=str(mem["id"]),
+        )
+        for h in hits:
+            relevant.append({
+                "text": h.get("document") or "",
+                "score": round(float(h.get("score") or 0), 4),
+                "chunk_index": (h.get("metadata") or {}).get("chunk_index"),
+            })
+    except Exception as e:
+        print("[milkyway-mcp] retrieve hybrid:", e)
+
+    if not relevant and chunks:
+        relevant = [{"text": c["content"], "score": None, "chunk_index": c["chunk_index"]} for c in chunks[:limit]]
+
+    return {
+        "ok": True,
+        "memory": {
+            "id": mem["id"],
+            "memory_id": mem.get("memory_id"),
+            "title": mem.get("title"),
+            "namespace": mem.get("namespace") or mem.get("project"),
+        },
+        "relevant_chunks": relevant,
+        "chunk_count": len(chunks),
+        "hint": "Answer the user using relevant_chunks only; cite the memory title.",
+    }
+
+
+@mcp.tool()
+def retrieve_namespace(namespace_id_or_name: str, query: str = "", limit: int = 12) -> dict:
+    """Retrieve curated memories/chunks for a namespace by ns_* id or name.
+
+    Optional query uses local hybrid search so answers stay relevant without exact keyword match.
+    """
+    get_user()
+    init_app_tables()
+    key = (namespace_id_or_name or "").strip()
+    if not key:
+        return {"ok": False, "error": "namespace_id_or_name is required"}
+    limit = max(1, min(int(limit or 12), 40))
+    conn = connect()
+    try:
+        ns_name = key
+        ns_id = None
+        if key.lower().startswith("ns_"):
+            row = conn.execute(
+                "SELECT name, namespace_id FROM namespaces WHERE namespace_id = ? LIMIT 1",
+                (key,),
+            ).fetchone()
+            if row:
+                ns_name = row["name"]
+                ns_id = row["namespace_id"]
+        else:
+            row = conn.execute(
+                "SELECT name, namespace_id FROM namespaces WHERE name = ? OR namespace_id = ? LIMIT 1",
+                (key, key),
+            ).fetchone()
+            if row:
+                ns_name = row["name"]
+                ns_id = row["namespace_id"]
+        mems = [
+            dict(r)
+            for r in conn.execute(
+                """SELECT id, memory_id, title, content, namespace, project, created_at
+                   FROM memories WHERE namespace = ? OR project = ?
+                   ORDER BY created_at DESC LIMIT 40""",
+                (ns_name, ns_name),
+            ).fetchall()
+        ]
+    finally:
+        conn.close()
+
+    relevant = []
+    q = (query or "").strip() or ns_name
+    try:
+        from core.hybrid_search import hybrid_search
+        hits = hybrid_search(q, top_k=limit, min_score=0.1, namespace=ns_name)
+        for h in hits:
+            meta = h.get("metadata") or {}
+            relevant.append({
+                "text": h.get("document") or "",
+                "score": round(float(h.get("score") or 0), 4),
+                "title": meta.get("title") or "",
+                "memory_id": meta.get("memory_key") or "",
+                "chunk_index": meta.get("chunk_index"),
+            })
+    except Exception as e:
+        print("[milkyway-mcp] ns hybrid:", e)
+        for m in mems[:limit]:
+            relevant.append({
+                "text": (m.get("content") or "")[:900],
+                "score": None,
+                "title": m.get("title"),
+                "memory_id": m.get("memory_id"),
+            })
+
+    return {
+        "ok": True,
+        "namespace": ns_name,
+        "namespace_id": ns_id,
+        "memory_count": len(mems),
+        "relevant_chunks": relevant,
+        "memories": [
+            {"id": m["id"], "memory_id": m.get("memory_id"), "title": m.get("title")}
+            for m in mems
+        ],
+        "hint": "Curate the answer from relevant_chunks; they are ranked for the query.",
+    }
 
 
 @mcp.tool()

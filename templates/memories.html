@@ -10,7 +10,7 @@
     </div>
     <div class="page-header-actions">
       <button type="button" class="btn-primary" id="openMemWizard">+ Add memory</button>
-      <a href="{{ url_for('merge_memories') }}" class="btn-secondary" style="text-decoration:none;">Merge Memory</a>
+      <button type="button" class="btn-secondary" id="openMergeMem">Merge Memory</button>
     </div>
   </header>
 
@@ -84,6 +84,41 @@
   </div>
 </div>
 
+
+<!-- Merge Memory popup -->
+<div class="nsw-backdrop" id="mergeModal" hidden aria-hidden="true">
+  <div class="nsw-box merge-box" role="dialog" aria-modal="true">
+    <header class="nsw-head">
+      <h2>Merge Memory</h2>
+      <p>Combine duplicate memories automatically</p>
+    </header>
+    <div class="nsw-body">
+      <p class="merge-warn">That Your Memory May Be Risked. Ensure Taking Backup Before Merging.</p>
+      <p class="merge-hint">AI will find duplicate and near-duplicate memories, merge their content, and remove the extras to reduce your memory count.</p>
+      <label class="merge-confirm-label">Type <span class="merge-kw">Merge Memory</span> to confirm</label>
+      <input type="text" id="mergeConfirmText" placeholder="Merge Memory" autocomplete="off">
+      <p class="merge-status" id="mergeStatus" hidden></p>
+    </div>
+    <footer class="nsw-foot">
+      <button type="button" class="btn-secondary" id="mergeCancel">Cancel</button>
+      <button type="button" class="btn-primary" id="mergeRun" disabled>Merge duplicates</button>
+    </footer>
+  </div>
+</div>
+<style>
+  .merge-box { max-width: 460px; }
+  .merge-warn { color: #b91c1c; font-weight: 700; margin: 0 0 10px; font-size: 0.92rem; }
+  [data-theme="dark"] .merge-warn { color: #fca5a5; }
+  .merge-hint { margin: 0 0 14px; color: var(--text-muted); font-size: 0.85rem; line-height: 1.45; }
+  .merge-confirm-label { display:block; font-size:0.85rem; font-weight:600; margin-bottom:8px; }
+  .merge-kw { color: #c2410c; font-weight: 800; }
+  #mergeConfirmText {
+    width: 100%; height: 42px; padding: 0 12px; border: 1px solid var(--border);
+    background: var(--bg); color: var(--text); font: inherit;
+  }
+  .merge-status { margin: 12px 0 0; font-size: 0.85rem; color: var(--text-muted); }
+</style>
+
 <!-- Add / Edit Memory popup -->
 <div class="nsw-backdrop" id="memWizard" hidden aria-hidden="true">
   <form method="POST" action="{{ url_for('add_memory') }}" id="memWizardForm" class="nsw-box" data-full-reload>
@@ -107,13 +142,20 @@
         </div>
       </div>
       <div class="nsw-field">
-        <label for="mwFetchUrl">Import from website(s)</label>
-        <textarea id="mwFetchUrl" rows="3" placeholder="One URL per line (up to 8)&#10;https://example.com/page&#10;https://docs.example.com/guide" style="width:100%;border:1px solid var(--border);background:var(--bg-muted);color:var(--text);padding:10px 12px;border-radius:0;resize:vertical;"></textarea>
-        <div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap;">
-          <button type="button" class="btn-secondary" id="mwFetchBtn" style="border-radius:0;">Fetch &amp; organize</button>
-          <span class="nsw-error" id="mwFetchStatus" style="color:var(--text-muted);margin:0;" hidden></span>
+        <label>Import</label>
+        <div class="mw-import-panel">
+          <div class="mw-import-row">
+            <input type="file" id="mwFileInput" accept=".pdf,.txt,.md,.csv,.json,.html,.htm,.docx,.doc,.png,.jpg,.jpeg,.webp,.gif,.rtf" multiple hidden>
+            <button type="button" class="btn-secondary mw-imp-btn" id="mwFileBtn">Attach</button>
+            <button type="button" class="btn-secondary mw-imp-btn" id="mwExtractBtn">Extract</button>
+            <span class="mw-file-name" id="mwFileName"></span>
+          </div>
+          <div class="mw-import-row mw-url-stack">
+            <textarea id="mwFetchUrl" rows="2" placeholder="One URL per line — press Enter for another&#10;https://example.com"></textarea>
+            <button type="button" class="btn-secondary mw-imp-btn" id="mwFetchBtn">Import</button>
+          </div>
+          <p class="mw-import-status" id="mwFetchStatus" hidden></p>
         </div>
-        <p style="color:var(--text-muted);font-size:12px;margin-top:6px;">Content is cleaned and semantically chunked using your Inference API key from Settings.</p>
       </div>
       <div class="nsw-field">
         <label for="mwContent">Content</label>
@@ -122,10 +164,9 @@
       <div class="nsw-field">
         <label for="mwNamespace">Namespace</label>
         <select id="mwNamespace" name="namespace">
+          <option value="" selected>No Namespace Selected</option>
           {% for ns in namespaces %}
           <option value="{{ ns.name }}">{{ ns.name }}</option>
-          {% else %}
-          <option value="General">General</option>
           {% endfor %}
         </select>
       </div>
@@ -226,6 +267,22 @@
     font-family: ui-monospace, monospace; font-size: 0.85rem !important; color: var(--text-secondary);
     padding: 10px 12px !important;
   }
+  .mw-import-panel { display:flex; flex-direction:column; gap:10px; }
+  .mw-import-row { display:flex; gap:8px; align-items:center; }
+  .mw-import-row input[type="url"] {
+    flex:1; height:36px; padding:0 12px; border:1px solid var(--border);
+    background:var(--bg); color:var(--text); font:inherit; font-size:0.88rem;
+  }
+  .mw-imp-btn { height:36px; padding:0 14px; white-space:nowrap; flex-shrink:0; }
+  .mw-url-stack { align-items: stretch; }
+  .mw-url-stack textarea {
+    flex:1; min-height:64px; padding:8px 12px; border:1px solid var(--border);
+    background:var(--bg); color:var(--text); font:inherit; font-size:0.88rem; resize:vertical; line-height:1.4;
+  }
+
+  .mw-file-name { font-size:0.78rem; color:var(--text-muted); max-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .mw-import-status { margin:0; font-size:0.8rem; color:var(--text-muted); }
+
 </style>
 <script>
 (function () {
@@ -312,31 +369,79 @@
     var fetchBtn = document.getElementById('mwFetchBtn');
   var fetchUrl = document.getElementById('mwFetchUrl');
   var fetchStatus = document.getElementById('mwFetchStatus');
-  if (fetchBtn) {
+  var fileBtn = document.getElementById('mwFileBtn');
+  var extractBtn = document.getElementById('mwExtractBtn');
+  var fileInput = document.getElementById('mwFileInput');
+  var fileName = document.getElementById('mwFileName');
+  function showStatus(msg) {
+    if (!fetchStatus) return;
+    fetchStatus.hidden = false;
+    fetchStatus.textContent = msg;
+  }
+  function applyImport(data) {
+    if (data.error || data.ok === false) {
+      showStatus(data.error || 'Import failed');
+      return;
+    }
+    if (data.title && titleEl && !titleEl.value) {
+      titleEl.value = String(data.title).slice(0, 20);
+      var c = document.getElementById('mwTitleCount');
+      if (c) c.textContent = titleEl.value.length;
+    }
+    if (data.content && contentEl) {
+      var clean = String(data.content).replace(/\n{3,}/g, '\n\n').trim();
+      contentEl.value = (contentEl.value ? contentEl.value.replace(/\s+$/,'') + '\n\n' : '') + clean;
+    }
+    showStatus('Imported' + (data.chars ? ' (' + data.chars + ' chars)' : ''));
+  }
+  if (fetchBtn && fetchUrl) {
     fetchBtn.addEventListener('click', function () {
       var url = (fetchUrl.value || '').trim();
-      if (!url) {
-        fetchStatus.hidden = false;
-        fetchStatus.textContent = 'Enter a URL';
-        return;
-      }
-      fetchStatus.hidden = false;
-      fetchStatus.textContent = 'Fetching & organizing…';
+      if (!url) { showStatus('Enter at least one URL'); return; }
+      showStatus('Importing…');
       fetch('/api/fetch-url', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'MilkywaySPA' },
+        credentials: 'same-origin',
         body: JSON.stringify({ urls: url, organize: true })
-      }).then(function (r) { return r.json(); }).then(function (data) {
-        if (data.error) {
-          fetchStatus.textContent = data.error;
-          return;
-        }
-        if (data.title && !titleEl.value) titleEl.value = data.title;
-        if (data.content) contentEl.value = (contentEl.value ? contentEl.value + '\n\n' : '') + data.content;
-        fetchStatus.textContent = 'Imported';
-      }).catch(function () {
-        fetchStatus.textContent = 'Could not fetch URL';
+      }).then(function (r) { return r.json(); }).then(applyImport).catch(function () {
+        showStatus('Could not fetch URL');
       });
+    });
+    // Enter adds a new line (multi-URL); Ctrl/Cmd+Enter runs import
+    fetchUrl.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        fetchBtn.click();
+      }
+    });
+  }
+  function runFileExtract(files) {
+    if (!files || !files.length) return;
+    var names = [];
+    var chain = Promise.resolve();
+    Array.prototype.forEach.call(files, function (file) {
+      names.push(file.name);
+      chain = chain.then(function () {
+        showStatus('Extracting ' + file.name + '…');
+        var fd = new FormData();
+        fd.append('file', file);
+        fd.append('organize', '1');
+        return fetch('/api/extract-file', {
+          method: 'POST',
+          credentials: 'same-origin',
+          body: fd
+        }).then(function (r) { return r.json(); }).then(applyImport);
+      });
+    });
+    if (fileName) fileName.textContent = names.join(', ');
+    chain.catch(function () { showStatus('Could not read file'); });
+  }
+  if (fileInput) {
+    if (fileBtn) fileBtn.addEventListener('click', function () { fileInput.click(); });
+    if (extractBtn) extractBtn.addEventListener('click', function () { fileInput.click(); });
+    fileInput.addEventListener('change', function () {
+      runFileExtract(fileInput.files);
     });
   }
 
@@ -367,5 +472,49 @@
   });
   {% endif %}
 })();
+
+  /* Merge Memory modal */
+  (function () {
+    var modal = document.getElementById('mergeModal');
+    var openBtn = document.getElementById('openMergeMem');
+    var confirm = document.getElementById('mergeConfirmText');
+    var run = document.getElementById('mergeRun');
+    var status = document.getElementById('mergeStatus');
+    function openM(on) { if (!modal) return; modal.hidden = !on; modal.setAttribute('aria-hidden', on ? 'false' : 'true'); }
+    function sync() {
+      run.disabled = (confirm.value || '') !== 'Merge Memory';
+    }
+    if (openBtn) openBtn.addEventListener('click', function () { openM(true); confirm.value=''; sync(); });
+    ['mergeClose','mergeCancel'].forEach(function(id){
+      var el = document.getElementById(id);
+      if (el) el.addEventListener('click', function(){ openM(false); });
+    });
+    if (modal) modal.addEventListener('click', function(e){ if (e.target === modal) openM(false); });
+    if (confirm) confirm.addEventListener('input', sync);
+    if (run) run.addEventListener('click', function () {
+      if ((confirm.value || '') !== 'Merge Memory') return;
+      status.hidden = false;
+      status.textContent = 'Scanning & merging duplicates…';
+      run.disabled = true;
+      fetch('/api/memories/merge-duplicates', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'MilkywaySPA' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ confirm: 'Merge Memory' })
+      }).then(function(r){ return r.json(); }).then(function(data){
+        if (!data.ok) {
+          status.textContent = data.error || 'Merge failed';
+          run.disabled = false;
+          return;
+        }
+        status.textContent = data.message || ('Merged. ' + (data.removed||0) + ' removed.');
+        setTimeout(function(){ window.location.reload(); }, 900);
+      }).catch(function(){
+        status.textContent = 'Network error';
+        run.disabled = false;
+      });
+    });
+  })();
+
 </script>
 {% endblock %}

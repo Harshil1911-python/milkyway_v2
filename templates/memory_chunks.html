@@ -63,8 +63,7 @@
       <button type="button" class="ck-modal-close" id="addChunkClose" aria-label="Close">×</button>
     </div>
     <form method="POST" action="{{ url_for('add_memory_chunk', id=mem.id) }}" class="ck-modal-body" style="display:flex;flex-direction:column;gap:12px;">
-      <p style="margin:0;color:var(--text-muted);font-size:0.85rem;">Manual chunks have no minimum word count. Auto-generated chunks require at least 50 words.</p>
-      <div>
+            <div>
         <label for="chunkTitle" style="display:block;font-size:0.85rem;font-weight:600;margin-bottom:6px;">Title (optional)</label>
         <input id="chunkTitle" name="chunk_title" type="text" maxlength="120" placeholder="e.g. Tax &amp; Compliance" style="width:100%;height:42px;padding:0 12px;border:1px solid var(--border);background:var(--bg);color:var(--text);font:inherit;">
       </div>
@@ -84,14 +83,28 @@
   <div class="ck-modal-backdrop" id="chunkModalBackdrop"></div>
   <div class="ck-modal-panel" role="dialog" aria-modal="true">
     <div class="ck-modal-head">
-      <strong>Chunk</strong>
-      <button type="button" class="ck-modal-close" id="chunkModalClose" aria-label="Close">×</button>
+      <strong id="ckModalHeadLabel">Chunk</strong>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <button type="button" class="ck-pen" id="ckEditBtn" title="Edit chunk" aria-label="Edit">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+        </button>
+        <button type="button" class="ck-modal-close" id="chunkModalClose" aria-label="Close">×</button>
+      </div>
     </div>
-    <div class="ck-modal-body">
+    <div class="ck-modal-body" id="ckViewMode">
       <h2 id="ckModalTitle"></h2>
       <div class="ck-modal-text" id="ckModalBody"></div>
     </div>
-    <div class="ck-modal-foot">
+    <form method="POST" id="ckEditForm" class="ck-modal-body" hidden style="display:none;flex-direction:column;gap:12px;">
+      <input type="hidden" name="chunk_title" id="ckEditTitle" value="">
+      <label style="font-size:0.85rem;font-weight:600;">Content</label>
+      <textarea name="chunk_body" id="ckEditBody" rows="12" required style="width:100%;padding:12px;border:1px solid var(--border);background:var(--bg);color:var(--text);font:inherit;line-height:1.5;"></textarea>
+      <div style="display:flex;gap:10px;justify-content:flex-end;">
+        <button type="button" class="btn-secondary" id="ckEditCancel">Cancel</button>
+        <button type="submit" class="btn-primary">Save changes</button>
+      </div>
+    </form>
+    <div class="ck-modal-foot" id="ckModalFoot">
       <button type="button" class="btn-secondary" id="ckPrev">‹</button>
       <span id="ckPager">01 / 01</span>
       <button type="button" class="btn-secondary" id="ckNext">›</button>
@@ -137,6 +150,11 @@
     display:flex; flex-direction:column; box-shadow:0 24px 64px rgba(0,0,0,0.35);
   }
   .ck-modal-head { display:flex; justify-content:space-between; align-items:center; padding:14px 18px; border-bottom:1px solid var(--border); }
+  .ck-pen {
+    width: 34px; height: 34px; border: 1px solid var(--border); background: var(--bg);
+    color: var(--text-secondary); display: grid; place-items: center; cursor: pointer;
+  }
+  .ck-pen:hover { color: var(--accent); border-color: var(--accent); }
   .ck-modal-close { border:0; background:transparent; font-size:22px; cursor:pointer; color:var(--text-muted); line-height:1; }
   .ck-modal-body { padding:20px 22px; overflow:auto; flex:1; }
   .ck-modal-body h2 { margin:0 0 14px; font-size:1.15rem; }
@@ -165,13 +183,39 @@
   var modalBody = document.getElementById('ckModalBody');
   var pager = document.getElementById('ckPager');
   var words = document.getElementById('ckWords');
+  var editBtn = document.getElementById('ckEditBtn');
+  var editForm = document.getElementById('ckEditForm');
+  var viewMode = document.getElementById('ckViewMode');
+  var editBody = document.getElementById('ckEditBody');
+  var editCancel = document.getElementById('ckEditCancel');
+  var modalFoot = document.getElementById('ckModalFoot');
   var idx = 0;
   var filtered = cards.map(function (_, i) { return i; });
 
   function pad(n) { return (n < 10 ? '0' : '') + n; }
 
+  function setEditMode(on) {
+    if (!editForm || !viewMode) return;
+    if (on) {
+      var real = filtered[idx];
+      var c = cards[real] || {};
+      viewMode.hidden = true;
+      editForm.hidden = false;
+      editForm.style.display = 'flex';
+      if (modalFoot) modalFoot.style.display = 'none';
+      editBody.value = c.content || ((c.title ? c.title + '\n\n' : '') + (c.body || c.preview || ''));
+      editForm.action = '/memories/{{ mem.id }}/chunks/' + (c.index || (real + 1)) + '/edit';
+    } else {
+      viewMode.hidden = false;
+      editForm.hidden = true;
+      editForm.style.display = 'none';
+      if (modalFoot) modalFoot.style.display = '';
+    }
+  }
+
   function openAt(i) {
     if (!cards.length) return;
+    setEditMode(false);
     idx = Math.max(0, Math.min(i, filtered.length - 1));
     var real = filtered[idx];
     var c = cards[real];
@@ -181,19 +225,20 @@
     words.textContent = (c.word_count || 0) + ' WORDS';
     modal.hidden = false;
   }
-  function closeModal() { modal.hidden = true; }
+  function closeModal() { setEditMode(false); modal.hidden = true; }
 
   if (grid) {
     grid.addEventListener('click', function (e) {
       var btn = e.target.closest('.ck-card');
       if (!btn) return;
       var i = parseInt(btn.getAttribute('data-idx'), 10);
-      // map to filtered index
       var fi = filtered.indexOf(i);
       if (fi < 0) fi = 0;
       openAt(fi);
     });
   }
+  if (editBtn) editBtn.addEventListener('click', function () { setEditMode(true); });
+  if (editCancel) editCancel.addEventListener('click', function () { setEditMode(false); });
   document.getElementById('chunkModalClose') && document.getElementById('chunkModalClose').addEventListener('click', closeModal);
   document.getElementById('chunkModalBackdrop') && document.getElementById('chunkModalBackdrop').addEventListener('click', closeModal);
   document.getElementById('ckPrev') && document.getElementById('ckPrev').addEventListener('click', function () {
@@ -205,6 +250,7 @@
   document.addEventListener('keydown', function (e) {
     if (modal.hidden) return;
     if (e.key === 'Escape') closeModal();
+    if (editForm && !editForm.hidden) return;
     if (e.key === 'ArrowLeft') openAt((idx - 1 + filtered.length) % filtered.length);
     if (e.key === 'ArrowRight') openAt((idx + 1) % filtered.length);
   });

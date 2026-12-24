@@ -13,9 +13,7 @@
       <h1>{{ mem.title }}</h1>
       <p class="nsd-meta">
         <code class="nsd-id">{{ mem.memory_id or '—' }}</code>
-        <span>Namespace: <strong>{{ mem.namespace or mem.project or 'General' }}</strong></span>
-        {% if mem.source_ai %}<span>{{ mem.source_ai }}</span>{% endif %}
-        {% if chunks %}<span class="chip" style="background:#ede9fe;color:#6d28d9;">{{ chunks|length }} chunks</span>{% endif %}
+        <span>{{ mem.namespace or mem.project or 'General' }}</span>
       </p>
     </div>
     <div class="nsd-header-actions">
@@ -48,7 +46,7 @@
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
       </button>
     </div>
-    <div class="nsd-panel-body" id="contentView" style="padding:18px;white-space:pre-wrap;line-height:1.55;color:var(--text);">{{ mem.content or 'No content' }}</div>
+    <div class="nsd-panel-body" id="contentView" style="padding:18px;white-space:pre-wrap;line-height:1.65;color:var(--text);font-size:0.95rem;">{{ mem.content or 'No content' }}</div>
     <form method="POST" action="{{ url_for('memory_detail', id=mem.id) }}" id="contentEditForm" class="nsd-panel-body" style="padding:18px;display:none;">
       <div class="form-group" style="margin-bottom:12px;">
         <label for="editTitle">Memory name <span style="color:var(--text-muted);font-weight:500;">(max 20)</span></label>

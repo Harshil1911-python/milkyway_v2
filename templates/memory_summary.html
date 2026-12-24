@@ -2,10 +2,10 @@
 {% set active = 'memories' %}
 {% block title %}Milkyway | Summary · {{ mem.title }}{% endblock %}
 {% block content %}
-<div class="page nsd-page">
-  <header class="nsd-header">
-    <div class="nsd-header-text">
-      <nav class="nsd-crumb">
+<div class="page sum-page">
+  <header class="sum-header">
+    <div>
+      <nav class="sum-crumb">
         <a href="{{ url_for('memories') }}">Memories</a>
         <span>/</span>
         <a href="{{ url_for('memory_detail', id=mem.id) }}">{{ mem.title }}</a>
@@ -13,34 +13,86 @@
         <span>Summary</span>
       </nav>
       <h1>Summary</h1>
-      <p class="nsd-meta">AI overview of <strong>{{ mem.title }}</strong></p>
+      <p class="sum-sub">AI overview of <strong>{{ mem.title }}</strong></p>
     </div>
-    <div class="nsd-header-actions">
+    <div class="sum-actions">
       <form method="POST" action="{{ url_for('memory_summary', id=mem.id) }}" style="margin:0;">
-        <button type="submit" class="btn-secondary">Refresh summary</button>
+        <button type="submit" class="sum-btn">Refresh</button>
       </form>
-      <a href="{{ url_for('memory_chunks', id=mem.id) }}" class="btn-secondary">Chunks</a>
-      <a href="{{ url_for('memory_detail', id=mem.id) }}" class="btn-secondary">Back</a>
+      <a class="sum-btn" href="{{ url_for('memory_chunks', id=mem.id) }}">Chunks</a>
+      <a class="sum-btn sum-btn-ghost" href="{{ url_for('memory_detail', id=mem.id) }}">Back</a>
     </div>
   </header>
+
   {% if error %}
-  <div class="panel" style="margin-bottom:14px;border-color:#fecaca;background:#fef2f2;color:#b91c1c;padding:12px 16px;">{{ error }}</div>
+  <div class="sum-error">{{ error }}</div>
   {% endif %}
-  <section class="nsd-panel">
-    <div class="nsd-panel-head"><h2>{{ mem.title }}</h2></div>
-    <div class="nsd-panel-body" style="padding:20px 22px;line-height:1.65;white-space:pre-wrap;font-size:0.98rem;">{{ summary or 'No summary available.' }}</div>
+
+  <section class="sum-card">
+    <div class="sum-card-head">
+      <h2>{{ mem.title }}</h2>
+      <button type="button" class="sum-copy" id="copySummary" title="Copy summary" aria-label="Copy summary">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        <span id="copyLabel">Copy</span>
+      </button>
+    </div>
+    <div class="sum-body" id="summaryText">{{ summary or 'No summary available.' }}</div>
   </section>
 </div>
 <style>
-  .nsd-page { max-width: 860px; margin: 0 auto; padding-bottom: 32px; }
-  .nsd-header { display:flex; justify-content:space-between; gap:16px; margin-bottom:20px; flex-wrap:wrap; }
-  .nsd-crumb { display:flex; gap:8px; font-size:0.8rem; color:var(--text-muted); margin-bottom:8px; }
-  .nsd-crumb a { color:var(--text-muted); text-decoration:none; }
-  .nsd-header h1 { margin:0 0 6px; font-size:1.4rem; }
-  .nsd-meta { margin:0; color:var(--text-muted); font-size:0.875rem; }
-  .nsd-header-actions { display:flex; gap:10px; flex-wrap:wrap; }
-  .nsd-panel { background:var(--bg-elevated); border:1px solid var(--border); }
-  .nsd-panel-head { padding:14px 18px; border-bottom:1px solid var(--border); }
-  .nsd-panel-head h2 { margin:0; font-size:0.95rem; }
+  .sum-page { max-width: 800px; margin: 0 auto; padding-bottom: 40px; }
+  .sum-header { display:flex; justify-content:space-between; gap:16px; align-items:flex-start; margin-bottom:20px; flex-wrap:wrap; }
+  .sum-crumb { display:flex; gap:8px; font-size:0.8rem; color:var(--text-muted); margin-bottom:8px; }
+  .sum-crumb a { color:var(--text-muted); text-decoration:none; }
+  .sum-header h1 { margin:0 0 4px; font-size:1.35rem; font-weight:650; }
+  .sum-sub { margin:0; color:var(--text-muted); font-size:0.875rem; }
+  .sum-actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .sum-btn {
+    display:inline-flex; align-items:center; justify-content:center;
+    height:36px; padding:0 14px; border:1px solid var(--border);
+    background:var(--bg-elevated); color:var(--text); font:inherit; font-size:0.85rem;
+    font-weight:600; text-decoration:none; cursor:pointer; border-radius:0;
+  }
+  .sum-btn:hover { border-color:var(--accent); color:var(--accent); }
+  .sum-btn-ghost { background:transparent; }
+  .sum-error { margin-bottom:14px; padding:12px 14px; border:1px solid #fecaca; background:#fef2f2; color:#b91c1c; font-size:0.9rem; }
+  .sum-card { border:1px solid var(--border); background:var(--bg-elevated); }
+  .sum-card-head { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:14px 18px; border-bottom:1px solid var(--border); }
+  .sum-card-head h2 { margin:0; font-size:0.95rem; font-weight:600; }
+  .sum-copy {
+    display:inline-flex; align-items:center; gap:6px; height:32px; padding:0 10px;
+    border:1px solid var(--border); background:var(--bg); color:var(--text-secondary);
+    font:inherit; font-size:0.8rem; font-weight:600; cursor:pointer;
+  }
+  .sum-copy:hover { color:var(--accent); border-color:var(--accent); }
+  .sum-body { padding:20px 22px; line-height:1.7; white-space:pre-wrap; font-size:0.95rem; color:var(--text); }
 </style>
+<script>
+(function(){
+  var btn = document.getElementById('copySummary');
+  var label = document.getElementById('copyLabel');
+  var text = document.getElementById('summaryText');
+  if (!btn || !text) return;
+  btn.addEventListener('click', function(){
+    var t = text.innerText || text.textContent || '';
+    function done(){
+      if (label) label.textContent = 'Copied';
+      setTimeout(function(){ if (label) label.textContent = 'Copy'; }, 1500);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(t).then(done).catch(function(){
+        var ta = document.createElement('textarea');
+        ta.value = t; document.body.appendChild(ta); ta.select();
+        try { document.execCommand('copy'); } catch(e) {}
+        document.body.removeChild(ta); done();
+      });
+    } else {
+      var ta = document.createElement('textarea');
+      ta.value = t; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); } catch(e) {}
+      document.body.removeChild(ta); done();
+    }
+  });
+})();
+</script>
 {% endblock %}
