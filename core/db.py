@@ -246,25 +246,41 @@ def init_app_tables(conn: sqlite3.Connection | None = None):
         except Exception:
             pass
 
-        row = conn.execute("SELECT COUNT(*) FROM users").fetchone()
-        if row[0] == 0:
-            try:
-                from werkzeug.security import generate_password_hash
-                pw_hash = generate_password_hash(
-                    os.environ.get("MILKYWAY_ADMIN_PASSWORD", "milkyway")
-                )
-            except Exception:
-                # Fallback if werkzeug missing (should not happen in prod)
-                import hashlib
-                pw_hash = "plain:" + hashlib.sha256(
-                    (os.environ.get("MILKYWAY_ADMIN_PASSWORD", "milkyway")).encode()
-                ).hexdigest()
-            email = os.environ.get("MILKYWAY_ADMIN_EMAIL", "admin@milkyway.com")
+        # Single hardcoded admin password: admin123 (email admin@milkyway.com)
+        admin_email = (os.environ.get("MILKYWAY_ADMIN_EMAIL") or "admin@milkyway.com").strip()
+        admin_password = "admin123"  # fixed as requested
+        try:
+            from werkzeug.security import generate_password_hash
+            pw_hash = generate_password_hash(admin_password)
+        except Exception:
+            import hashlib
+            pw_hash = "plain:" + hashlib.sha256(admin_password.encode()).hexdigest()
+        row = conn.execute(
+            "SELECT id FROM users WHERE lower(email)=lower(?)", (admin_email,)
+        ).fetchone()
+        if not row:
+            for leg in ("admin@milkyway.local", "admin@milkyway.com"):
+                leg_row = conn.execute(
+                    "SELECT id FROM users WHERE lower(email)=lower(?)", (leg,)
+                ).fetchone()
+                if leg_row:
+                    conn.execute(
+                        "UPDATE users SET email=?, password=?, full_name=?, role='admin', is_active=1 WHERE id=?",
+                        (admin_email, pw_hash, "Administrator", leg_row[0]),
+                    )
+                    row = leg_row
+                    break
+        if not row:
             conn.execute(
-                "INSERT INTO users (email, full_name, password, role) VALUES (?,?,?,?)",
-                (email, "Administrator", pw_hash, "admin"),
+                "INSERT INTO users (email, full_name, password, role, is_active) VALUES (?,?,?,?,1)",
+                (admin_email, "Administrator", pw_hash, "admin"),
             )
-            conn.commit()
+        else:
+            conn.execute(
+                "UPDATE users SET password=?, role='admin', is_active=1 WHERE id=?",
+                (pw_hash, row[0]),
+            )
+        conn.commit()
         if conn.execute("SELECT COUNT(*) FROM namespaces").fetchone()[0] == 0:
             conn.executemany(
                 "INSERT INTO namespaces (name, kind, description) VALUES (?,?,?)",

@@ -16,9 +16,5 @@ services:
         value: "1"
       - key: MILKYWAY_ADMIN_EMAIL
         value: admin@milkyway.com
-      - key: MILKYWAY_ADMIN_PASSWORD
-        value: milkyway
-      - key: MILKYWAY_RESET_ADMIN_PASSWORD
-        value: "1"
       - key: MCP_RELAX_HOST_CHECK
         value: "1"

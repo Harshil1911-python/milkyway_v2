@@ -88,7 +88,7 @@
     {% if not admin_ok %}
     <div class="login-box card">
       <h1>Admin</h1>
-      <p class="sub">Enter admin password to manage slides and semantic chunking rules.</p>
+      <p class="sub">Enter admin password (<code>admin123</code>) to manage users, slides, and chunking rules.</p>
       {% if error %}<div class="msg err">{{ error }}</div>{% endif %}
       <form method="POST" action="{{ url_for('admin_slides') }}">
         <input type="hidden" name="action" value="login">
@@ -140,6 +140,66 @@
     </div>
 
     <div class="card" style="margin-top:8px;">
+      <h2>
+      <div class="card" style="margin-top:20px">
+        <h2 style="margin:0 0 8px">Users</h2>
+        <p class="sub">Create accounts for other people. Only the admin password is fixed (<code>admin123</code>).</p>
+        <form method="POST" action="{{ url_for('admin_slides') }}" class="row" style="display:grid;gap:10px;max-width:520px;margin-bottom:18px">
+          <input type="hidden" name="action" value="create_user" />
+          <input class="field" type="email" name="user_email" placeholder="Email" required />
+          <input class="field" type="text" name="user_full_name" placeholder="Full name (optional)" />
+          <input class="field" type="password" name="user_password" placeholder="Password (min 6)" required minlength="6" />
+          <select class="field" name="user_role">
+            <option value="user">User</option>
+            <option value="admin">Admin</option>
+          </select>
+          <button class="btn-dark" type="submit">Create user</button>
+        </form>
+        {% if admin_users %}
+        <table style="width:100%;border-collapse:collapse;font-size:14px">
+          <thead>
+            <tr style="text-align:left;border-bottom:1px solid #e5e5e5">
+              <th style="padding:8px 4px">Email</th>
+              <th style="padding:8px 4px">Name</th>
+              <th style="padding:8px 4px">Role</th>
+              <th style="padding:8px 4px">Active</th>
+              <th style="padding:8px 4px"></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for u in admin_users %}
+            <tr style="border-bottom:1px solid #f0f0f0">
+              <td style="padding:8px 4px">{{ u.email }}</td>
+              <td style="padding:8px 4px">{{ u.full_name or '—' }}</td>
+              <td style="padding:8px 4px">{{ u.role or 'user' }}</td>
+              <td style="padding:8px 4px">
+                <form method="POST" action="{{ url_for('admin_slides') }}" style="display:inline">
+                  <input type="hidden" name="action" value="set_user_active" />
+                  <input type="hidden" name="user_id" value="{{ u.id }}" />
+                  <input type="hidden" name="is_active" value="{{ 0 if u.is_active else 1 }}" />
+                  <button type="submit" class="btn-dark" style="padding:4px 10px;font-size:12px">
+                    {{ 'Disable' if u.is_active else 'Enable' }}
+                  </button>
+                </form>
+              </td>
+              <td style="padding:8px 4px">
+                {% if u.email and u.email|lower != 'admin@milkyway.com' %}
+                <form method="POST" action="{{ url_for('admin_slides') }}" style="display:inline" onsubmit="return confirm('Delete {{ u.email }}?');">
+                  <input type="hidden" name="action" value="delete_user" />
+                  <input type="hidden" name="user_id" value="{{ u.id }}" />
+                  <button type="submit" style="padding:4px 10px;font-size:12px;border:1px solid #ccc;background:#fff;cursor:pointer">Delete</button>
+                </form>
+                {% else %}
+                <span style="color:#999;font-size:12px">Primary admin</span>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% endif %}
+      </div>
+
       <h2>Semantic chunking rules</h2>
       <p class="sub" style="margin-bottom:12px;">
         These instructions are sent to the AI when organizing imports and creating chunks.

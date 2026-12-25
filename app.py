@@ -644,6 +644,76 @@ def admin_slides():
                     log_activity('Admin', 'Updated semantic chunking rules')
                 except Exception:
                     pass
+        elif action == 'create_user':
+            if not admin_ok:
+                error = 'Admin login required.'
+            else:
+                email = (request.form.get('user_email') or '').strip().lower()
+                full_name = (request.form.get('user_full_name') or '').strip() or (email.split('@')[0] if email else 'User')
+                password = request.form.get('user_password') or ''
+                role = (request.form.get('user_role') or 'user').strip().lower()
+                if role not in ('user', 'admin'):
+                    role = 'user'
+                if not email or '@' not in email:
+                    error = 'Valid email is required.'
+                elif len(password) < 6:
+                    error = 'Password must be at least 6 characters.'
+                else:
+                    try:
+                        db = get_db()
+                        exists = db.execute(
+                            'SELECT id FROM users WHERE lower(email)=lower(?)', (email,)
+                        ).fetchone()
+                        if exists:
+                            error = 'A user with that email already exists.'
+                        else:
+                            db.execute(
+                                'INSERT INTO users (email, full_name, password, role, is_active) VALUES (?,?,?,?,1)',
+                                (email, full_name, generate_password_hash(password), role),
+                            )
+                            db.commit()
+                            message = f'User created: {email}'
+                            try:
+                                log_activity('Admin', f'Created user {email}')
+                            except Exception:
+                                pass
+                    except Exception as e:
+                        error = f'Could not create user: {e}'
+        elif action == 'delete_user':
+            if not admin_ok:
+                error = 'Admin login required.'
+            else:
+                try:
+                    uid = int(request.form.get('user_id') or 0)
+                except ValueError:
+                    uid = 0
+                if not uid:
+                    error = 'Invalid user.'
+                else:
+                    db = get_db()
+                    u = db.execute('SELECT email, role FROM users WHERE id=?', (uid,)).fetchone()
+                    if not u:
+                        error = 'User not found.'
+                    elif (u['email'] or '').lower() == 'admin@milkyway.com':
+                        error = 'Cannot delete the primary admin account.'
+                    else:
+                        db.execute('DELETE FROM users WHERE id=?', (uid,))
+                        db.commit()
+                        message = f'Deleted user: {u["email"]}'
+        elif action == 'set_user_active':
+            if not admin_ok:
+                error = 'Admin login required.'
+            else:
+                try:
+                    uid = int(request.form.get('user_id') or 0)
+                    active = 1 if request.form.get('is_active') == '1' else 0
+                except ValueError:
+                    uid, active = 0, 1
+                if uid:
+                    db = get_db()
+                    db.execute('UPDATE users SET is_active=? WHERE id=?', (active, uid))
+                    db.commit()
+                    message = 'User status updated.'
         elif not admin_ok:
             error = 'Admin login required.'
         elif action == 'upload':
@@ -699,6 +769,17 @@ def admin_slides():
         except Exception as e:
             print('[milkyway] admin rules load:', e)
             semantic_rules = ''
+    admin_users = []
+    if admin_ok:
+        try:
+            db = get_db()
+            admin_users = [
+                dict(r) for r in db.execute(
+                    'SELECT id, email, full_name, role, is_active, created_at FROM users ORDER BY id'
+                ).fetchall()
+            ]
+        except Exception as e:
+            print('[milkyway] admin users list:', e)
     return render_template(
         'admin_slides.html',
         admin_ok=admin_ok,
@@ -707,6 +788,7 @@ def admin_slides():
         error=error,
         semantic_rules=semantic_rules,
         semantic_rules_custom=semantic_rules_custom,
+        admin_users=admin_users,
     )
 
 
