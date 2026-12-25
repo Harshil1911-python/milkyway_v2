@@ -1,27 +1,25 @@
-# Render deploy (memory persistence + speed)
+# Render deploy — prevent crash + keep memories
 
-## Why builds were slow
-`chromadb` + `sentence-transformers` pulled **torch** and took 5+ minutes.
-They are **optional** now (`requirements-vector.txt`). Core app uses `requirements.txt` only.
+## Permission denied: `/var/data`
 
-## Why memories disappear
-Not because of "same repo". Render's default disk is **ephemeral**:
-every deploy/restart can wipe SQLite unless you use a **Persistent Disk**.
+If logs show `PermissionError: ... '/var/data'`, either:
 
-### Required env
-```
-SECRET_KEY=<long-random-string-never-change>
-MILKYWAY_DB=/var/data/milkyway.db
-```
+1. **No disk is mounted** at `/var/data`, or  
+2. `MILKYWAY_DB` points to a path the app cannot write.
 
-Mount a Persistent Disk at `/var/data`.
+### Correct setup
 
-Optional vector (after disk is set):
-```
-MILKYWAY_CHROMA_DIR=/var/data/chroma
-MILKYWAY_MODEL_DIR=/var/data/models
-```
-Then: `pip install -r requirements-vector.txt` in a one-off shell or add to build.
+1. Render Dashboard → your service → **Disks** → add a disk, mount path e.g. `/var/data`
+2. Env vars:
+   ```
+   SECRET_KEY=<long-random-string-never-change>
+   MILKYWAY_DB=/var/data/milkyway.db
+   ```
+3. Redeploy
 
-## Add / delete memory
-These paths are **SQLite only** (no LLM, no embedding load) so they should be fast.
+The app now **falls back** to a writable path if `/var/data` fails, so the service still starts.  
+Memories only survive deploys when the DB is on a **writable persistent disk**.
+
+### Without a disk
+
+Data goes to `/tmp/...` or the project folder and **will reset** on restart. That is a hosting limit, not a GitHub repo issue.

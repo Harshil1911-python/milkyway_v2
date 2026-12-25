@@ -7,37 +7,101 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
+_resolved_db_path: str | None = None
+
+
+def _can_use_dir(parent: Path) -> bool:
+    """True if we can create the directory and write a test file."""
+    try:
+        parent.mkdir(parents=True, exist_ok=True)
+        probe = parent / ".milkyway_write_test"
+        probe.write_text("ok", encoding="utf-8")
+        try:
+            probe.unlink()
+        except Exception:
+            pass
+        return True
+    except Exception:
+        return False
+
+
+def _pick_db_path() -> str:
+    """Choose a writable SQLite path. Never crash the process on PermissionError."""
+    candidates: list[str] = []
+
+    env_db = (os.environ.get("MILKYWAY_DB") or os.environ.get("DATABASE_PATH") or "").strip()
+    if env_db:
+        candidates.append(env_db)
+
+    if os.environ.get("RENDER") or os.environ.get("RENDER_EXTERNAL_URL"):
+        # Common Render disk mounts — only used if writable
+        candidates.extend(
+            [
+                "/var/data/milkyway.db",
+                "/data/milkyway.db",
+                "/opt/render/project/src/data/milkyway.db",
+                "/opt/render/project/src/milkyway.db",
+                "/tmp/milkyway/milkyway.db",
+            ]
+        )
+    else:
+        candidates.append(str(ROOT / "milkyway.db"))
+        candidates.append(str(ROOT / "data" / "milkyway.db"))
+        candidates.append("/tmp/milkyway/milkyway.db")
+
+    # Always have a last-resort tmp path
+    if "/tmp/milkyway/milkyway.db" not in candidates:
+        candidates.append("/tmp/milkyway/milkyway.db")
+
+    seen = set()
+    for path in candidates:
+        if not path or path in seen:
+            continue
+        seen.add(path)
+        parent = Path(path).parent
+        if _can_use_dir(parent):
+            if path != env_db and env_db:
+                print(
+                    f"[milkyway] WARNING: MILKYWAY_DB={env_db!r} is not writable; "
+                    f"using {path!r} instead. Attach a Persistent Disk and mount it "
+                    f"at the path you set, or change MILKYWAY_DB to a writable path."
+                )
+            else:
+                print(f"[milkyway] SQLite path: {path}")
+            return path
+
+    # Absolute last resort — may still fail, but we tried everything
+    fallback = str(ROOT / "milkyway.db")
+    print(f"[milkyway] WARNING: no writable data dir found; trying {fallback}")
+    return fallback
+
 
 def get_db_path() -> str:
-    """Resolve SQLite path. Prefer explicit env so deploys can use a persistent disk.
-    On Render without MILKYWAY_DB, falls back to /var/data if present, else /tmp (ephemeral).
-    Locally always uses the project milkyway.db so restarts do not create a second empty DB.
-    """
-    if os.environ.get("MILKYWAY_DB"):
-        return os.environ["MILKYWAY_DB"]
-    if os.environ.get("DATABASE_PATH"):
-        return os.environ["DATABASE_PATH"]
-    if os.environ.get("RENDER") or os.environ.get("RENDER_EXTERNAL_URL"):
-        # Prefer persistent disk mount if the operator attached one
-        for candidate in ("/var/data/milkyway.db", "/data/milkyway.db", "/opt/render/project/src/milkyway.db"):
-            parent = Path(candidate).parent
-            if parent.exists() or candidate.startswith("/opt/render"):
-                try:
-                    parent.mkdir(parents=True, exist_ok=True)
-                    return candidate
-                except Exception:
-                    continue
-        return "/tmp/milkyway/milkyway.db"
-    return str(ROOT / "milkyway.db")
+    global _resolved_db_path
+    if _resolved_db_path is None:
+        _resolved_db_path = _pick_db_path()
+    return _resolved_db_path
 
 
 def connect() -> sqlite3.Connection:
+    global _resolved_db_path
     path = get_db_path()
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    parent = Path(path).parent
+    try:
+        parent.mkdir(parents=True, exist_ok=True)
+    except PermissionError:
+        # Re-pick a path if the cached one became unusable
+        _resolved_db_path = None
+        path = get_db_path()
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+
     conn = sqlite3.connect(path, check_same_thread=False, timeout=30)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA busy_timeout=30000")
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA busy_timeout=30000")
+    except Exception:
+        pass
     return conn
 
 
@@ -67,53 +131,13 @@ def init_app_tables(conn: sqlite3.Connection | None = None):
                 description TEXT,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
-            CREATE TABLE IF NOT EXISTS activities (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                action TEXT NOT NULL,
-                details TEXT,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            );
-            CREATE TABLE IF NOT EXISTS connected_ais (
+            CREATE TABLE IF NOT EXISTS namespaces (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT NOT NULL,
-                status TEXT DEFAULT 'offline',
-                last_sync TIMESTAMP
-            );
-            CREATE TABLE IF NOT EXISTS documents (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                title TEXT NOT NULL,
-                content TEXT,
-                file_type TEXT DEFAULT 'text',
-                project TEXT,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            );
-            CREATE TABLE IF NOT EXISTS knowledge (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                title TEXT NOT NULL,
-                content TEXT,
-                tags TEXT,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            );
-            CREATE TABLE IF NOT EXISTS mcp_connections (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name TEXT NOT NULL,
-                endpoint TEXT,
-                status TEXT DEFAULT 'disconnected',
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            );
-            CREATE TABLE IF NOT EXISTS profile (
-                id INTEGER PRIMARY KEY CHECK (id = 1),
-                name TEXT DEFAULT 'Explorer',
-                role TEXT DEFAULT 'Administrator',
-                photo TEXT DEFAULT '',
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            );
-            CREATE TABLE IF NOT EXISTS automations (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name TEXT NOT NULL,
-                trigger_type TEXT,
-                action TEXT,
-                status TEXT DEFAULT 'active',
+                kind TEXT,
+                description TEXT,
+                namespace_id TEXT,
+                user_id INTEGER,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
             CREATE TABLE IF NOT EXISTS users (
@@ -121,93 +145,68 @@ def init_app_tables(conn: sqlite3.Connection | None = None):
                 email TEXT UNIQUE NOT NULL,
                 full_name TEXT,
                 password TEXT NOT NULL,
-                role TEXT DEFAULT 'admin',
+                role TEXT DEFAULT 'user',
                 is_active INTEGER DEFAULT 1,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
-            CREATE TABLE IF NOT EXISTS namespaces (
+            CREATE TABLE IF NOT EXISTS activities (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                namespace_id TEXT UNIQUE,
-                name TEXT NOT NULL,
-                kind TEXT DEFAULT 'general',
-                description TEXT,
-                user_id INTEGER,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                type TEXT,
+                details TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
             CREATE TABLE IF NOT EXISTS memory_chunks (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 memory_id INTEGER NOT NULL,
                 chunk_index INTEGER NOT NULL,
                 content TEXT NOT NULL,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                FOREIGN KEY (memory_id) REFERENCES memories(id) ON DELETE CASCADE
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
-            CREATE INDEX IF NOT EXISTS idx_memory_chunks_memory_id ON memory_chunks(memory_id);
+            CREATE TABLE IF NOT EXISTS app_settings (
+                key TEXT PRIMARY KEY,
+                value TEXT,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
             """
         )
         conn.commit()
-        # Migrate memories columns if missing (existing DBs)
-        cols = {r[1] for r in conn.execute("PRAGMA table_info(memories)").fetchall()}
-        if "memory_id" not in cols:
-            try:
-                conn.execute("ALTER TABLE memories ADD COLUMN memory_id TEXT")
-            except Exception:
-                pass
-        if "namespace" not in cols:
-            try:
-                conn.execute("ALTER TABLE memories ADD COLUMN namespace TEXT")
-            except Exception:
-                pass
-        if "user_id" not in cols:
-            try:
+
+        # migrations
+        try:
+            mem_cols = {r[1] for r in conn.execute("PRAGMA table_info(memories)").fetchall()}
+            if "user_id" not in mem_cols:
                 conn.execute("ALTER TABLE memories ADD COLUMN user_id INTEGER")
-            except Exception:
-                pass
-        if "updated_at" not in cols:
-            try:
-                conn.execute("ALTER TABLE memories ADD COLUMN updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP")
-            except Exception:
-                pass
-        if "hub_pushed" not in cols:
-            try:
+            if "hub_pushed" not in mem_cols:
                 conn.execute("ALTER TABLE memories ADD COLUMN hub_pushed INTEGER DEFAULT 0")
-            except Exception:
-                pass
-        # Backfill memory_id for existing rows
-        try:
-            rows = conn.execute("SELECT id FROM memories WHERE memory_id IS NULL OR memory_id = ''").fetchall()
-            import secrets
-            for r in rows:
-                mid = "milk_" + secrets.token_hex(4)
-                conn.execute("UPDATE memories SET memory_id = ? WHERE id = ?", (mid, r[0]))
-            conn.commit()
-        except Exception:
-            pass
-        # Unique index on memory_id (ignore if already exists)
-        try:
-            conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_memories_memory_id ON memories(memory_id)")
+            if "indexed" not in mem_cols:
+                conn.execute("ALTER TABLE memories ADD COLUMN indexed INTEGER DEFAULT 0")
+            if "namespace" not in mem_cols:
+                conn.execute("ALTER TABLE memories ADD COLUMN namespace TEXT")
+            if "memory_id" not in mem_cols:
+                conn.execute("ALTER TABLE memories ADD COLUMN memory_id TEXT")
             conn.commit()
         except Exception:
             pass
 
-        # namespaces.namespace_id + user_id migration
         try:
             ns_cols = {r[1] for r in conn.execute("PRAGMA table_info(namespaces)").fetchall()}
-            if "namespace_id" not in ns_cols:
-                conn.execute("ALTER TABLE namespaces ADD COLUMN namespace_id TEXT")
             if "user_id" not in ns_cols:
                 conn.execute("ALTER TABLE namespaces ADD COLUMN user_id INTEGER")
-            rows = conn.execute("SELECT id FROM namespaces WHERE namespace_id IS NULL OR namespace_id = ''").fetchall()
+            if "namespace_id" not in ns_cols:
+                conn.execute("ALTER TABLE namespaces ADD COLUMN namespace_id TEXT")
+            rows = conn.execute(
+                "SELECT id FROM namespaces WHERE namespace_id IS NULL OR namespace_id = ''"
+            ).fetchall()
             import secrets as _sec
             for r in rows:
                 nid = "ns_" + _sec.token_hex(2)
                 conn.execute("UPDATE namespaces SET namespace_id = ? WHERE id = ?", (nid, r[0]))
-            conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_namespaces_namespace_id ON namespaces(namespace_id)")
+            conn.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_namespaces_namespace_id ON namespaces(namespace_id)"
+            )
             conn.commit()
         except Exception:
             pass
-
 
         row = conn.execute("SELECT COUNT(*) FROM users").fetchone()
         if row[0] == 0:
@@ -233,8 +232,18 @@ def init_app_tables(conn: sqlite3.Connection | None = None):
             conn.executemany(
                 "INSERT INTO memories (title, content, source_ai, project) VALUES (?,?,?,?)",
                 [
-                    ("Project Architecture Decision", "Decided to use SQLite + MCP for context sharing between AIs", "Claude", "Milkyway Core"),
-                    ("User Preference", "Prefers concise technical answers and always explain decisions.", "Grok", "Personal"),
+                    (
+                        "Project Architecture Decision",
+                        "Decided to use SQLite + MCP for context sharing between AIs",
+                        "Claude",
+                        "Milkyway Core",
+                    ),
+                    (
+                        "User Preference",
+                        "Prefers concise technical answers and always explain decisions.",
+                        "Grok",
+                        "Personal",
+                    ),
                 ],
             )
             conn.executemany(
