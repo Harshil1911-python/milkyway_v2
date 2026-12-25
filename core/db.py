@@ -168,6 +168,35 @@ def init_app_tables(conn: sqlite3.Connection | None = None):
                 value TEXT,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
+            CREATE TABLE IF NOT EXISTS profile (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                name TEXT DEFAULT 'Explorer',
+                role TEXT DEFAULT 'Administrator',
+                photo TEXT DEFAULT '',
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE IF NOT EXISTS automations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                trigger_type TEXT,
+                action TEXT,
+                status TEXT DEFAULT 'active',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE IF NOT EXISTS documents (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT,
+                content TEXT,
+                source TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE IF NOT EXISTS connections (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT,
+                kind TEXT,
+                status TEXT DEFAULT 'connected',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
             """
         )
         conn.commit()
@@ -204,6 +233,14 @@ def init_app_tables(conn: sqlite3.Connection | None = None):
                 conn.execute("UPDATE namespaces SET namespace_id = ? WHERE id = ?", (nid, r[0]))
             conn.execute(
                 "CREATE UNIQUE INDEX IF NOT EXISTS idx_namespaces_namespace_id ON namespaces(namespace_id)"
+            )
+            conn.commit()
+        except Exception:
+            pass
+
+        try:
+            conn.execute(
+                "INSERT OR IGNORE INTO profile (id, name, role, photo) VALUES (1, 'Explorer', 'Administrator', '')"
             )
             conn.commit()
         except Exception:
