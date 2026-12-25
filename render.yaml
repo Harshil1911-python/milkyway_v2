@@ -7,7 +7,7 @@ services:
     startCommand: uvicorn asgi:app --host 0.0.0.0 --port $PORT
     envVars:
       - key: SECRET_KEY
-        sync: false
+        value: milkyway-change-me-to-a-long-random-string-keep-stable
       - key: MILKYWAY_DB
         value: /var/data/milkyway.db
       - key: SESSION_COOKIE_SECURE
@@ -21,6 +21,6 @@ services:
       - key: MILKYWAY_ADMIN_EMAIL
         value: admin@milkyway.local
       - key: MILKYWAY_ADMIN_PASSWORD
-        sync: false
+        value: admin123
       - key: MCP_RELAX_HOST_CHECK
         value: "1"
