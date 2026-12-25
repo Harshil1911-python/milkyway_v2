@@ -1,30 +1,18 @@
-# Deploy Milkyway on Render (no Internal Server Error)
+# Deploy
 
-## Start command
-```
-uvicorn asgi:app --host 0.0.0.0 --port $PORT
-```
+Start: `uvicorn asgi:app --host 0.0.0.0 --port $PORT`
+Build: `pip install -r requirements.txt`
 
-## Build command
-```
-pip install -r requirements.txt
-```
+Login:
+- Email: admin@milkyway.com
+- Password: milkyway
 
-## Required env
+Env:
 ```
+MILKYWAY_ADMIN_EMAIL=admin@milkyway.com
+MILKYWAY_ADMIN_PASSWORD=milkyway
+MILKYWAY_RESET_ADMIN_PASSWORD=1
 SECRET_KEY=milkyway-stable-secret-key-change-in-production-please
-MILKYWAY_ADMIN_EMAIL=admin@milkyway.local
-MILKYWAY_ADMIN_PASSWORD=admin123
 ```
 
-**Do NOT set MILKYWAY_DB=/var/data/... unless you attached a Persistent Disk at /var/data.**
-
-The app auto-selects a writable SQLite path.
-
-## Login
-- Email: admin@milkyway.local
-- Password: admin123
-
-## Optional permanent storage
-1. Add Persistent Disk mounted at `/var/data`
-2. Then set: `MILKYWAY_DB=/var/data/milkyway.db`
+Do not set MILKYWAY_DB=/var/data/... unless a Persistent Disk is mounted there.

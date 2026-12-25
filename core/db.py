@@ -251,15 +251,15 @@ def init_app_tables(conn: sqlite3.Connection | None = None):
             try:
                 from werkzeug.security import generate_password_hash
                 pw_hash = generate_password_hash(
-                    os.environ.get("MILKYWAY_ADMIN_PASSWORD", "admin123")
+                    os.environ.get("MILKYWAY_ADMIN_PASSWORD", "milkyway")
                 )
             except Exception:
                 # Fallback if werkzeug missing (should not happen in prod)
                 import hashlib
                 pw_hash = "plain:" + hashlib.sha256(
-                    (os.environ.get("MILKYWAY_ADMIN_PASSWORD", "admin123")).encode()
+                    (os.environ.get("MILKYWAY_ADMIN_PASSWORD", "milkyway")).encode()
                 ).hexdigest()
-            email = os.environ.get("MILKYWAY_ADMIN_EMAIL", "admin@milkyway.local")
+            email = os.environ.get("MILKYWAY_ADMIN_EMAIL", "admin@milkyway.com")
             conn.execute(
                 "INSERT INTO users (email, full_name, password, role) VALUES (?,?,?,?)",
                 (email, "Administrator", pw_hash, "admin"),
