@@ -1,1 +1,1 @@
-build=2026-12-25-fix-activities-500
+build=2026-12-25-no500-zip

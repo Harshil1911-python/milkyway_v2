@@ -34,6 +34,7 @@ def _pick_db_path() -> str:
         candidates.append(env_db)
 
     if os.environ.get("RENDER") or os.environ.get("RENDER_EXTERNAL_URL"):
+        # Common Render disk mounts — only used if writable
         candidates.extend(
             [
                 "/var/data/milkyway.db",
@@ -48,6 +49,7 @@ def _pick_db_path() -> str:
         candidates.append(str(ROOT / "data" / "milkyway.db"))
         candidates.append("/tmp/milkyway/milkyway.db")
 
+    # Always have a last-resort tmp path
     if "/tmp/milkyway/milkyway.db" not in candidates:
         candidates.append("/tmp/milkyway/milkyway.db")
 
@@ -68,6 +70,7 @@ def _pick_db_path() -> str:
                 print(f"[milkyway] SQLite path: {path}")
             return path
 
+    # Absolute last resort — may still fail, but we tried everything
     fallback = str(ROOT / "milkyway.db")
     print(f"[milkyway] WARNING: no writable data dir found; trying {fallback}")
     return fallback
@@ -87,6 +90,7 @@ def connect() -> sqlite3.Connection:
     try:
         parent.mkdir(parents=True, exist_ok=True)
     except PermissionError:
+        # Re-pick a path if the cached one became unusable
         _resolved_db_path = None
         path = get_db_path()
         Path(path).parent.mkdir(parents=True, exist_ok=True)
@@ -148,6 +152,7 @@ def init_app_tables(conn: sqlite3.Connection | None = None):
             CREATE TABLE IF NOT EXISTS activities (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 type TEXT,
+                action TEXT,
                 details TEXT,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
@@ -167,6 +172,7 @@ def init_app_tables(conn: sqlite3.Connection | None = None):
         )
         conn.commit()
 
+        # migrations
         try:
             mem_cols = {r[1] for r in conn.execute("PRAGMA table_info(memories)").fetchall()}
             if "user_id" not in mem_cols:
@@ -205,12 +211,21 @@ def init_app_tables(conn: sqlite3.Connection | None = None):
 
         row = conn.execute("SELECT COUNT(*) FROM users").fetchone()
         if row[0] == 0:
-            from werkzeug.security import generate_password_hash
-            email = os.environ.get("MILKYWAY_ADMIN_EMAIL", "admin@milkyway.com")
-            password = os.environ.get("MILKYWAY_ADMIN_PASSWORD", "milkyway")
+            try:
+                from werkzeug.security import generate_password_hash
+                pw_hash = generate_password_hash(
+                    os.environ.get("MILKYWAY_ADMIN_PASSWORD", "admin123")
+                )
+            except Exception:
+                # Fallback if werkzeug missing (should not happen in prod)
+                import hashlib
+                pw_hash = "plain:" + hashlib.sha256(
+                    (os.environ.get("MILKYWAY_ADMIN_PASSWORD", "admin123")).encode()
+                ).hexdigest()
+            email = os.environ.get("MILKYWAY_ADMIN_EMAIL", "admin@milkyway.local")
             conn.execute(
                 "INSERT INTO users (email, full_name, password, role) VALUES (?,?,?,?)",
-                (email, "Administrator", generate_password_hash(password), "admin"),
+                (email, "Administrator", pw_hash, "admin"),
             )
             conn.commit()
         if conn.execute("SELECT COUNT(*) FROM namespaces").fetchone()[0] == 0:

@@ -14,8 +14,15 @@ def _conn():
 
 
 def ensure_oauth_tables():
-    init_app_tables()
-    conn = _conn()
+    try:
+        init_app_tables()
+    except Exception as e:
+        print("[milkyway] init_app_tables in oauth:", e)
+    try:
+        conn = _conn()
+    except Exception as e:
+        print("[milkyway] oauth connect failed:", e)
+        return
     try:
         conn.executescript(
             """
@@ -217,24 +224,44 @@ def get_user_for_token(access_token: str) -> Optional[dict]:
 
 
 def authenticate_user(email: str, password: str) -> Optional[dict]:
-    from werkzeug.security import check_password_hash
-
     ensure_oauth_tables()
     conn = _conn()
     try:
-        row = conn.execute(
-            "SELECT id, email, full_name, role, password, is_active FROM users WHERE lower(email)=lower(?)",
-            (email.strip(),),
-        ).fetchone()
-        if not row or not row["is_active"]:
+        try:
+            row = conn.execute(
+                "SELECT id, email, full_name, role, password, is_active FROM users WHERE lower(email)=lower(?)",
+                ((email or "").strip(),),
+            ).fetchone()
+        except Exception:
+            row = conn.execute(
+                "SELECT id, email, full_name, role, password FROM users WHERE lower(email)=lower(?)",
+                ((email or "").strip(),),
+            ).fetchone()
+        if not row:
             return None
-        if not check_password_hash(row["password"], password):
+        try:
+            if "is_active" in row.keys() and row["is_active"] is not None and not row["is_active"]:
+                return None
+        except Exception:
+            pass
+        stored = row["password"] or ""
+        ok = False
+        if stored.startswith("plain:"):
+            import hashlib
+            ok = stored == "plain:" + hashlib.sha256(password.encode()).hexdigest()
+        else:
+            try:
+                from werkzeug.security import check_password_hash
+                ok = check_password_hash(stored, password)
+            except Exception:
+                ok = False
+        if not ok:
             return None
         return {
             "id": row["id"],
             "email": row["email"],
-            "full_name": row["full_name"],
-            "role": row["role"],
+            "full_name": row["full_name"] if "full_name" in row.keys() else "",
+            "role": row["role"] if "role" in row.keys() else "user",
         }
     finally:
         conn.close()

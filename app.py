@@ -2,6 +2,11 @@ from flask import Flask, render_template, request, redirect, url_for, g, flash, 
 import sqlite3
 from datetime import datetime, timezone
 import os
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except Exception:
+    pass
 import secrets
 from functools import wraps
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -99,6 +104,40 @@ if os.environ.get('SESSION_COOKIE_SECURE') == '1' and (
 app.jinja_env.filters['time_ago'] = time_ago
 app.jinja_env.filters['format_ddmmyyyy'] = format_ddmmyyyy
 
+
+@app.errorhandler(500)
+def handle_500(e):
+    import traceback
+    print('[milkyway] 500 ERROR:', e)
+    traceback.print_exc()
+    try:
+        from flask import request as _req
+        if _req.path.startswith('/api/'):
+            return jsonify({'ok': False, 'error': 'internal_error', 'detail': str(e)[:200]}), 500
+    except Exception:
+        pass
+    return (
+        '<!doctype html><html><body style="font-family:sans-serif;padding:40px">'
+        '<h1>Something went wrong</h1>'
+        '<p>Please try again or sign in from the home page.</p>'
+        '<p><a href="/login">Go to Sign in</a></p>'
+        '<pre style="color:#666;font-size:12px;white-space:pre-wrap">%s</pre>'
+        '</body></html>'
+    ) % (str(e)[:500],), 500
+
+
+@app.errorhandler(Exception)
+def handle_exception(e):
+    # Let HTTP exceptions through
+    from werkzeug.exceptions import HTTPException
+    if isinstance(e, HTTPException):
+        return e
+    import traceback
+    print('[milkyway] UNHANDLED:', e)
+    traceback.print_exc()
+    return handle_500(e)
+
+
 # Ensure schema (including users) exists for dashboard + auth
 try:
     from core.db import init_app_tables
@@ -148,6 +187,32 @@ def _ensure_user_columns_conn(db):
         if 'description' not in ns_cols:
             db.execute('ALTER TABLE namespaces ADD COLUMN description TEXT')
             changed = True
+        # users table columns
+        try:
+            user_cols = {r[1] for r in db.execute('PRAGMA table_info(users)').fetchall()}
+            if user_cols:
+                if 'full_name' not in user_cols:
+                    db.execute('ALTER TABLE users ADD COLUMN full_name TEXT')
+                    changed = True
+                if 'role' not in user_cols:
+                    db.execute("ALTER TABLE users ADD COLUMN role TEXT DEFAULT 'user'")
+                    changed = True
+                if 'is_active' not in user_cols:
+                    db.execute('ALTER TABLE users ADD COLUMN is_active INTEGER DEFAULT 1')
+                    changed = True
+        except Exception:
+            pass
+        # activities dual columns
+        try:
+            act_cols = {r[1] for r in db.execute('PRAGMA table_info(activities)').fetchall()}
+            if act_cols and 'type' not in act_cols:
+                db.execute('ALTER TABLE activities ADD COLUMN type TEXT')
+                changed = True
+            if act_cols and 'action' not in act_cols:
+                db.execute('ALTER TABLE activities ADD COLUMN action TEXT')
+                changed = True
+        except Exception:
+            pass
         if changed:
             db.commit()
     except Exception as e:
@@ -240,9 +305,20 @@ import time as _time_mod
 app._started_at = int(_time_mod.time())
 
 def log_activity(action, details):
-    db = get_db()
-    db.execute('INSERT INTO activities (action, details) VALUES (?, ?)', (action, details))
-    db.commit()
+    """Write an activity row. Never raises (prevents 500 on signup/login/add)."""
+    try:
+        db = get_db()
+        cols = {r[1] for r in db.execute('PRAGMA table_info(activities)').fetchall()}
+        if 'type' in cols:
+            db.execute('INSERT INTO activities (type, details) VALUES (?, ?)', (str(action)[:200], str(details)[:2000]))
+        elif 'action' in cols:
+            db.execute('INSERT INTO activities (action, details) VALUES (?, ?)', (str(action)[:200], str(details)[:2000]))
+        else:
+            return
+        db.commit()
+    except Exception as e:
+        print('[milkyway] log_activity skip:', e)
+
 
 
 def get_current_user():
@@ -255,10 +331,16 @@ def get_current_user():
         return None
     try:
         db = get_db()
-        row = db.execute(
-            'SELECT id, email, full_name, role, is_active FROM users WHERE id = ? AND is_active = 1',
-            (uid,),
-        ).fetchone()
+        try:
+            row = db.execute(
+                'SELECT id, email, full_name, role, is_active FROM users WHERE id = ? AND (is_active = 1 OR is_active IS NULL)',
+                (uid,),
+            ).fetchone()
+        except Exception:
+            row = db.execute(
+                'SELECT id, email, full_name, role FROM users WHERE id = ?',
+                (uid,),
+            ).fetchone()
         if row:
             return dict(row)
         # Stale session cookie pointing at a deleted/recreated user
@@ -693,29 +775,36 @@ def signup():
         elif password != password_confirm:
             flash('Passwords do not match.', 'error')
         else:
-            db = get_db()
-            existing = db.execute(
-                'SELECT id FROM users WHERE lower(email) = lower(?)', (email,)
-            ).fetchone()
-            if existing:
-                flash('An account with this email already exists. Please sign in.', 'error')
-            else:
-                db.execute(
-                    'INSERT INTO users (email, full_name, password, role) VALUES (?,?,?,?)',
-                    (email, full_name, generate_password_hash(password), 'user'),
-                )
-                db.commit()
-                row = db.execute(
-                    'SELECT id, email, full_name, role FROM users WHERE lower(email)=lower(?)',
-                    (email,),
+            try:
+                db = get_db()
+                existing = db.execute(
+                    'SELECT id FROM users WHERE lower(email) = lower(?)', (email,)
                 ).fetchone()
-                session.clear()
-                session['user_id'] = row['id']
-                session['user_email'] = row['email']
-                session.permanent = True
-                log_activity('Auth', f'Signup: {email}')
-                flash('Account created! Welcome to Milkyway.', 'success')
-                return redirect(url_for('dashboard'))
+                if existing:
+                    flash('An account with this email already exists. Please sign in.', 'error')
+                else:
+                    db.execute(
+                        'INSERT INTO users (email, full_name, password, role) VALUES (?,?,?,?)',
+                        (email, full_name, generate_password_hash(password), 'user'),
+                    )
+                    db.commit()
+                    row = db.execute(
+                        'SELECT id, email, full_name, role FROM users WHERE lower(email)=lower(?)',
+                        (email,),
+                    ).fetchone()
+                    session.clear()
+                    session['user_id'] = row['id']
+                    session['user_email'] = row['email']
+                    session.permanent = True
+                    try:
+                        log_activity('Auth', f'Signup: {email}')
+                    except Exception:
+                        pass
+                    flash('Account created! Welcome to Milkyway.', 'success')
+                    return redirect(url_for('dashboard'))
+            except Exception as e:
+                print('[milkyway] signup error:', e)
+                flash(f'Could not create account: {e}', 'error')
     return render_template('login_signup.html', mode='signup')
 
 

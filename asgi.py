@@ -29,6 +29,8 @@ import app as _app_module
 def _milkyway_safe_log_activity(action, details):
     """Never raise — column may be `type` or `action` depending on schema age."""
     try:
+        from flask import g
+        import sqlite3
         from core.db import connect
         conn = connect()
         try:
@@ -141,23 +143,48 @@ class MCPAuthASGI:
                     (b"access-control-allow-methods", b"GET, POST, DELETE, OPTIONS"),
                     (b"access-control-allow-headers", b"Authorization, Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version"),
                     (b"access-control-max-age", b"86400"),
+                    (b"content-length", b"0"),
                 ]
                 await send({"type": "http.response.start", "status": 204, "headers": headers})
                 await send({"type": "http.response.body", "body": b""})
                 return
-            auth = None
-            for k, v in (scope.get("headers") or []):
-                if k.decode("latin1").lower() == "authorization":
-                    auth = v.decode("latin1")
-                    break
-            token = None
-            if auth and auth.lower().startswith("bearer "):
-                token = auth[7:].strip()
+
+            headers = {
+                k.decode("latin1").lower(): v.decode("latin1")
+                for k, v in (scope.get("headers") or [])
+            }
+            auth = headers.get("authorization", "")
+            token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
             user = get_user_for_token(token) if token else None
             if not user:
                 await self._unauthorized(scope, send)
                 return
+
             set_user(user)
+
+            scope = dict(scope)
+            path = scope.get("path") or ""
+            if self.mount in ("", "/") and path.startswith("/mcp"):
+                new_path = path[4:] or "/"
+                scope["path"] = new_path
+                if "raw_path" in scope:
+                    scope["raw_path"] = new_path.encode("utf-8")
+
+            async def send_wrapper(message):
+                if message["type"] == "http.response.start":
+                    hdrs = list(message.get("headers") or [])
+                    hdrs.append((b"access-control-allow-origin", b"*"))
+                    hdrs.append((b"access-control-allow-headers", b"Authorization, Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version"))
+                    hdrs.append((b"access-control-expose-headers", b"WWW-Authenticate, Mcp-Session-Id"))
+                    message = {**message, "headers": hdrs}
+                await send(message)
+
+            try:
+                await self.app(scope, receive, send_wrapper)
+            finally:
+                set_user(None)
+            return
+
         await self.app(scope, receive, send)
 
 
@@ -165,21 +192,31 @@ mcp_asgi = MCPAuthASGI(mcp_raw, mount=_mcp_mount) if mcp_raw is not None else No
 
 
 @asynccontextmanager
-async def lifespan(app):
+async def lifespan(app: Starlette):
+    sm = getattr(mcp_server, "session_manager", None)
+    if sm is not None and hasattr(sm, "run"):
+        async with sm.run():
+            yield
+        return
     if mcp_raw is None:
         yield
         return
     for obj in (mcp_raw, getattr(mcp_raw, "router", None)):
         if obj is None:
             continue
-        ctx = getattr(obj, "lifespan", None) or getattr(obj, "router", None) and getattr(obj.router, "lifespan_context", None)
-        if callable(ctx):
+        ctx = getattr(obj, "lifespan_context", None) or getattr(obj, "lifespan", None)
+        if ctx is not None:
             try:
                 async with ctx(mcp_raw):
                     yield
+                return
+            except TypeError:
+                try:
+                    async with ctx():
+                        yield
                     return
-            except Exception:
-                pass
+                except Exception:
+                    pass
     yield
 
 

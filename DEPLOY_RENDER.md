@@ -1,25 +1,30 @@
-# Render deploy — prevent crash + keep memories
+# Deploy Milkyway on Render (no Internal Server Error)
 
-## Permission denied: `/var/data`
+## Start command
+```
+uvicorn asgi:app --host 0.0.0.0 --port $PORT
+```
 
-If logs show `PermissionError: ... '/var/data'`, either:
+## Build command
+```
+pip install -r requirements.txt
+```
 
-1. **No disk is mounted** at `/var/data`, or  
-2. `MILKYWAY_DB` points to a path the app cannot write.
+## Required env
+```
+SECRET_KEY=milkyway-stable-secret-key-change-in-production-please
+MILKYWAY_ADMIN_EMAIL=admin@milkyway.local
+MILKYWAY_ADMIN_PASSWORD=admin123
+```
 
-### Correct setup
+**Do NOT set MILKYWAY_DB=/var/data/... unless you attached a Persistent Disk at /var/data.**
 
-1. Render Dashboard → your service → **Disks** → add a disk, mount path e.g. `/var/data`
-2. Env vars:
-   ```
-   SECRET_KEY=<long-random-string-never-change>
-   MILKYWAY_DB=/var/data/milkyway.db
-   ```
-3. Redeploy
+The app auto-selects a writable SQLite path.
 
-The app now **falls back** to a writable path if `/var/data` fails, so the service still starts.  
-Memories only survive deploys when the DB is on a **writable persistent disk**.
+## Login
+- Email: admin@milkyway.local
+- Password: admin123
 
-### Without a disk
-
-Data goes to `/tmp/...` or the project folder and **will reset** on restart. That is a hosting limit, not a GitHub repo issue.
+## Optional permanent storage
+1. Add Persistent Disk mounted at `/var/data`
+2. Then set: `MILKYWAY_DB=/var/data/milkyway.db`
