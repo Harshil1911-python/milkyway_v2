@@ -536,13 +536,45 @@ def init_db():
 
 
 def get_profile():
-    db = get_db()
-    row = db.execute('SELECT * FROM profile WHERE id = 1').fetchone()
-    if not row:
-        db.execute("INSERT INTO profile (id, name, role) VALUES (1, 'Explorer', 'Administrator')")
-        db.commit()
+    """Always return a profile dict. Creates table/row if missing."""
+    try:
+        db = get_db()
+        try:
+            db.execute(
+                """CREATE TABLE IF NOT EXISTS profile (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    name TEXT DEFAULT 'Explorer',
+                    role TEXT DEFAULT 'Administrator',
+                    photo TEXT DEFAULT '',
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )"""
+            )
+            db.commit()
+        except Exception:
+            pass
         row = db.execute('SELECT * FROM profile WHERE id = 1').fetchone()
-    return row
+        if not row:
+            try:
+                db.execute(
+                    "INSERT INTO profile (id, name, role, photo) VALUES (1, 'Explorer', 'Administrator', '')"
+                )
+                db.commit()
+                row = db.execute('SELECT * FROM profile WHERE id = 1').fetchone()
+            except Exception:
+                return {'name': 'Explorer', 'role': 'Administrator', 'photo': ''}
+        if row:
+            try:
+                return dict(row)
+            except Exception:
+                return {'name': row['name'] if 'name' in row.keys() else 'Explorer',
+                        'role': row['role'] if 'role' in row.keys() else 'Administrator',
+                        'photo': row['photo'] if 'photo' in row.keys() else ''}
+        return {'name': 'Explorer', 'role': 'Administrator', 'photo': ''}
+    except Exception as e:
+        print('[milkyway] get_profile fallback:', e)
+        return {'name': 'Explorer', 'role': 'Administrator', 'photo': ''}
+
+
 
 
 # ---------- LOGIN SLIDES ADMIN ----------
