@@ -34,7 +34,6 @@ def _pick_db_path() -> str:
         candidates.append(env_db)
 
     if os.environ.get("RENDER") or os.environ.get("RENDER_EXTERNAL_URL"):
-        # Common Render disk mounts — only used if writable
         candidates.extend(
             [
                 "/var/data/milkyway.db",
@@ -49,7 +48,6 @@ def _pick_db_path() -> str:
         candidates.append(str(ROOT / "data" / "milkyway.db"))
         candidates.append("/tmp/milkyway/milkyway.db")
 
-    # Always have a last-resort tmp path
     if "/tmp/milkyway/milkyway.db" not in candidates:
         candidates.append("/tmp/milkyway/milkyway.db")
 
@@ -70,7 +68,6 @@ def _pick_db_path() -> str:
                 print(f"[milkyway] SQLite path: {path}")
             return path
 
-    # Absolute last resort — may still fail, but we tried everything
     fallback = str(ROOT / "milkyway.db")
     print(f"[milkyway] WARNING: no writable data dir found; trying {fallback}")
     return fallback
@@ -90,7 +87,6 @@ def connect() -> sqlite3.Connection:
     try:
         parent.mkdir(parents=True, exist_ok=True)
     except PermissionError:
-        # Re-pick a path if the cached one became unusable
         _resolved_db_path = None
         path = get_db_path()
         Path(path).parent.mkdir(parents=True, exist_ok=True)
@@ -171,7 +167,6 @@ def init_app_tables(conn: sqlite3.Connection | None = None):
         )
         conn.commit()
 
-        # migrations
         try:
             mem_cols = {r[1] for r in conn.execute("PRAGMA table_info(memories)").fetchall()}
             if "user_id" not in mem_cols:
