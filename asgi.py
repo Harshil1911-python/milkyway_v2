@@ -24,6 +24,35 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from app import app as flask_app
+import app as _app_module
+
+def _milkyway_safe_log_activity(action, details):
+    """Never raise — column may be `type` or `action` depending on schema age."""
+    try:
+        from core.db import connect
+        conn = connect()
+        try:
+            try:
+                conn.execute(
+                    "INSERT INTO activities (type, details) VALUES (?, ?)",
+                    (str(action)[:200], str(details)[:2000]),
+                )
+            except Exception:
+                try:
+                    conn.execute(
+                        "INSERT INTO activities (action, details) VALUES (?, ?)",
+                        (str(action)[:200], str(details)[:2000]),
+                    )
+                except Exception as e:
+                    print("[milkyway] log_activity skip:", e)
+                    return
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception as e:
+        print("[milkyway] log_activity skip:", e)
+
+_app_module.log_activity = _milkyway_safe_log_activity
 from routes.oauth import oauth_bp
 
 if "oauth" not in flask_app.blueprints:
