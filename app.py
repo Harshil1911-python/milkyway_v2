@@ -1708,6 +1708,75 @@ def memory_summary(id):
 
 
 
+
+@app.route('/memories/merge-preview')
+@login_required
+def merge_preview_page():
+    """Show how selected / duplicate memories look before and after AI merge."""
+    db = get_db()
+    ids_raw = (request.args.get('ids') or '').strip()
+    ids = []
+    for part in ids_raw.split(','):
+        part = part.strip()
+        if part.isdigit():
+            ids.append(int(part))
+    before = []
+    for mid in ids:
+        row = db.execute('SELECT * FROM memories WHERE id=?', (mid,)).fetchone()
+        if row:
+            d = dict(row)
+            content = d.get('content') or ''
+            d['preview'] = content[:600] + ('…' if len(content) > 600 else '')
+            before.append(d)
+    after_title = 'Merged memory'
+    after_body = ''
+    if before:
+        parts = []
+        titles = []
+        for b in before:
+            titles.append(b.get('title') or 'Untitled')
+            parts.append('## %s\n%s' % (b.get('title') or 'Untitled', (b.get('content') or '').strip()))
+        after_body = '\n\n---\n\n'.join(parts)
+        after_title = (titles[0] or 'Merged')[:20]
+    return render_template(
+        'merge_preview.html',
+        before=before,
+        after_title=after_title,
+        after_body=after_body,
+        ids=ids,
+    )
+
+
+@app.route('/api/memories/merge-preview', methods=['POST'])
+@login_required
+def api_merge_preview():
+    """Return structured before/after for merge UI."""
+    db = get_db()
+    data = request.get_json(silent=True) or {}
+    ids = data.get('ids') or []
+    before = []
+    for mid in ids:
+        try:
+            mid = int(mid)
+        except Exception:
+            continue
+        row = db.execute('SELECT id, memory_id, title, content FROM memories WHERE id=?', (mid,)).fetchone()
+        if row:
+            d = dict(row)
+            c = d.get('content') or ''
+            d['preview'] = c[:500] + ('…' if len(c) > 500 else '')
+            before.append(d)
+    after = ''
+    title = 'Merged memory'
+    if before:
+        after = '\n\n---\n\n'.join(
+            '## %s (%s)\n%s' % (b.get('title'), b.get('memory_id') or b.get('id'), b.get('content') or '')
+            for b in before
+        )
+        title = (before[0].get('title') or 'Merged')[:20]
+    return jsonify({'ok': True, 'before': before, 'after_title': title, 'after_content': after})
+
+
 @app.route('/api/memories/merge-duplicates', methods=['POST'])
 @login_required
 def api_merge_duplicates():
@@ -1787,6 +1856,19 @@ def api_merge_duplicates():
     by_id = {m['id']: m for m in mems}
     for m in mems:
         groups[find(m['id'])].append(m)
+
+    if dry_run:
+        preview = []
+        for gid, members in groups.items():
+            if len(members) < 2:
+                continue
+            members = sorted(members, key=lambda x: x['id'])
+            preview.append({
+                'ids': [m['id'] for m in members],
+                'titles': [m.get('title') for m in members],
+                'memory_ids': [m.get('memory_id') for m in members],
+            })
+        return jsonify({'ok': True, 'dry_run': True, 'groups': preview, 'preview_ids': (preview[0]['ids'] if preview else [])})
 
     removed = 0
     merged_groups = 0
@@ -3496,6 +3578,89 @@ def api_health():
     finally:
         conn.close()
     return {'ok': True, 'memories': n, 'db_path': get_db_path()}
+
+
+
+@app.route('/database')
+@login_required
+def database_page():
+    """Export / import the full SQLite database."""
+    from core.db import get_db_path
+    import os
+    path = get_db_path()
+    size = 0
+    try:
+        size = os.path.getsize(path)
+    except Exception:
+        pass
+    return render_template('database.html', db_path=path, db_size=size, active='database')
+
+
+@app.route('/database/export')
+@login_required
+def database_export():
+    from core.db import get_db_path
+    from flask import send_file
+    import os
+    path = get_db_path()
+    if not os.path.isfile(path):
+        flash('Database file not found', 'error')
+        return redirect(url_for('database_page'))
+    return send_file(
+        path,
+        as_attachment=True,
+        download_name='milkyway_backup.db',
+        mimetype='application/octet-stream',
+    )
+
+
+@app.route('/database/import', methods=['POST'])
+@login_required
+def database_import():
+    """Replace the live SQLite DB with an uploaded .db file."""
+    from core.db import get_db_path
+    import os, shutil, time
+    f = request.files.get('file')
+    if not f or not f.filename:
+        flash('Choose a .db file to import', 'error')
+        return redirect(url_for('database_page'))
+    name = (f.filename or '').lower()
+    if not (name.endswith('.db') or name.endswith('.sqlite') or name.endswith('.sqlite3')):
+        flash('File must be a SQLite database (.db)', 'error')
+        return redirect(url_for('database_page'))
+    dest = get_db_path()
+    # Close request DB connection
+    try:
+        db = getattr(g, '_database', None)
+        if db is not None:
+            db.close()
+            g._database = None
+    except Exception:
+        pass
+    backup = dest + '.pre_import_%s' % int(time.time())
+    try:
+        if os.path.isfile(dest):
+            shutil.copy2(dest, backup)
+        # write upload to temp then replace
+        tmp = dest + '.import_tmp'
+        f.save(tmp)
+        # quick validity check
+        import sqlite3
+        test = sqlite3.connect(tmp)
+        try:
+            test.execute('SELECT name FROM sqlite_master LIMIT 1').fetchone()
+        finally:
+            test.close()
+        os.replace(tmp, dest)
+        flash('Database imported successfully. Sign in again if needed.', 'success')
+    except Exception as e:
+        flash('Import failed: %s' % e, 'error')
+        try:
+            if os.path.isfile(tmp):
+                os.remove(tmp)
+        except Exception:
+            pass
+    return redirect(url_for('database_page'))
 
 
 if __name__ == '__main__':

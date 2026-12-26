@@ -1,63 +1,118 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
+  <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Authorize Milkyway MCP</title>
+  <title>Authorize · Milkyway</title>
   <style>
+    :root {
+      --bg: #0b0c10;
+      --card: #12141a;
+      --line: #262a33;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --accent: #8b5cf6;
+      --accent2: #6366f1;
+      --danger: #f87171;
+      --ok: #34d399;
+    }
     * { box-sizing: border-box; }
     body {
-      margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
-      font-family: system-ui, -apple-system, sans-serif;
-      background: linear-gradient(145deg, #f4f2f8 0%, #e8e0ff 100%);
-      color: #1e1b2e;
+      margin: 0; min-height: 100vh;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif;
+      background:
+        radial-gradient(1200px 600px at 10% -10%, rgba(139,92,246,.25), transparent 55%),
+        radial-gradient(900px 500px at 100% 0%, rgba(99,102,241,.18), transparent 50%),
+        var(--bg);
+      color: var(--text);
+      display: grid; place-items: center;
+      padding: 24px;
     }
+    .shell { width: 100%; max-width: 420px; }
+    .brand {
+      display: flex; align-items: center; gap: 12px;
+      margin-bottom: 20px; justify-content: center;
+    }
+    .brand-mark {
+      width: 40px; height: 40px; border-radius: 12px;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      display: grid; place-items: center; font-weight: 800; font-size: 18px;
+      box-shadow: 0 8px 24px rgba(139,92,246,.35);
+    }
+    .brand span { font-weight: 700; letter-spacing: .02em; }
     .card {
-      width: 100%; max-width: 400px; background: #fff; border-radius: 16px;
-      box-shadow: 0 12px 40px rgba(124, 92, 252, 0.15); padding: 32px;
+      background: rgba(18,20,26,.92);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      padding: 28px 26px 22px;
+      backdrop-filter: blur(12px);
+      box-shadow: 0 20px 50px rgba(0,0,0,.45);
     }
-    h1 { margin: 0 0 4px; font-size: 1.35rem; }
-    .sub { color: #6b7280; font-size: 0.9rem; margin-bottom: 24px; }
-    label { display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 6px; }
+    h1 { margin: 0 0 6px; font-size: 1.35rem; font-weight: 700; }
+    .sub { margin: 0 0 18px; color: var(--muted); font-size: .92rem; line-height: 1.45; }
+    .client-pill {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 6px 12px; border-radius: 999px;
+      background: rgba(139,92,246,.12); border: 1px solid rgba(139,92,246,.3);
+      color: #ddd6fe; font-size: .82rem; font-weight: 600; margin-bottom: 16px;
+    }
+    label { display:block; font-size: .8rem; font-weight: 600; color: var(--muted); margin: 12px 0 6px; }
     input {
-      width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 8px;
-      font-size: 1rem; margin-bottom: 16px;
+      width: 100%; height: 46px; padding: 0 14px;
+      border-radius: 10px; border: 1px solid var(--line);
+      background: #0e1015; color: var(--text); font-size: .95rem;
+      outline: none; transition: border-color .15s, box-shadow .15s;
     }
-    input:focus { outline: 2px solid #7c5cfc; border-color: transparent; }
+    input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(139,92,246,.2); }
     button {
-      width: 100%; padding: 12px; border: none; border-radius: 8px;
-      background: #7c5cfc; color: #fff; font-weight: 600; font-size: 1rem; cursor: pointer;
+      margin-top: 18px; width: 100%; height: 48px; border: none; border-radius: 12px;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      color: #fff; font-weight: 700; font-size: 1rem; cursor: pointer;
+      box-shadow: 0 10px 28px rgba(99,102,241,.35);
     }
-    button:hover { background: #6d4eef; }
+    button:hover { filter: brightness(1.06); }
     .error {
-      background: #fef2f2; color: #b91c1c; padding: 10px 12px; border-radius: 8px;
-      font-size: 0.9rem; margin-bottom: 16px;
+      background: rgba(248,113,113,.1); border: 1px solid rgba(248,113,113,.35);
+      color: var(--danger); padding: 10px 12px; border-radius: 10px;
+      font-size: .88rem; margin-bottom: 12px;
     }
-    .hint { margin-top: 16px; font-size: 0.8rem; color: #9ca3af; text-align: center; }
+    .scopes {
+      margin-top: 14px; padding: 12px; border-radius: 10px;
+      background: #0e1015; border: 1px solid var(--line);
+      font-size: .8rem; color: var(--muted); line-height: 1.5;
+    }
+    .scopes strong { color: var(--text); }
+    .hint { margin-top: 14px; text-align: center; font-size: .75rem; color: #6b7280; }
   </style>
 </head>
 <body>
-  <div class="card">
-    <h1>Connect to Milkyway</h1>
-    <p class="sub">{{ client_name }} wants access to your shared memory.</p>
-    {% if error %}
-    <div class="error">{{ error }}</div>
-    {% endif %}
-    <form method="post" action="/oauth/authorize">
-      <input type="hidden" name="client_id" value="{{ client_id }}" />
-      <input type="hidden" name="redirect_uri" value="{{ redirect_uri }}" />
-      <input type="hidden" name="state" value="{{ state }}" />
-      <input type="hidden" name="scope" value="{{ scope }}" />
-      <input type="hidden" name="code_challenge" value="{{ code_challenge }}" />
-      <input type="hidden" name="code_challenge_method" value="{{ code_challenge_method }}" />
-      <input type="hidden" name="response_type" value="{{ response_type }}" />
-      <label for="email">Email</label>
-      <input id="email" name="email" type="email" required autocomplete="username" placeholder="admin@milkyway.com" />
-      <label for="password">Password</label>
-      <input id="password" name="password" type="password" required autocomplete="current-password" />
-      <button type="submit">Authorize</button>
-    </form>
-    <p class="hint">Default: admin@milkyway.com / admin123<br/>Change via MILKYWAY_ADMIN_EMAIL / MILKYWAY_ADMIN_PASSWORD</p>
+  <div class="shell">
+    <div class="brand"><div class="brand-mark">M</div><span>Milkyway</span></div>
+    <div class="card">
+      <h1>Authorize access</h1>
+      <p class="sub">Sign in to connect this AI to your Milkyway shared memory.</p>
+      <div class="client-pill">{{ client_name or 'MCP Client' }}</div>
+      {% if error %}<div class="error">{{ error }}</div>{% endif %}
+      <form method="post" action="/oauth/authorize">
+        <input type="hidden" name="client_id" value="{{ client_id }}" />
+        <input type="hidden" name="redirect_uri" value="{{ redirect_uri }}" />
+        <input type="hidden" name="state" value="{{ state }}" />
+        <input type="hidden" name="scope" value="{{ scope }}" />
+        <input type="hidden" name="code_challenge" value="{{ code_challenge }}" />
+        <input type="hidden" name="code_challenge_method" value="{{ code_challenge_method }}" />
+        <input type="hidden" name="response_type" value="{{ response_type }}" />
+        <label for="email">Email</label>
+        <input id="email" name="email" type="email" required autocomplete="username" placeholder="admin@milkyway.com" />
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" required autocomplete="current-password" placeholder="••••••••" />
+        <button type="submit">Authorize &amp; connect</button>
+      </form>
+      <div class="scopes">
+        <strong>This connection can:</strong><br/>
+        Read &amp; write memories · Use milk_ / ns_ ids · Search &amp; merge Hub content
+      </div>
+      <p class="hint">Admin: admin@milkyway.com / admin123</p>
+    </div>
   </div>
 </body>
 </html>

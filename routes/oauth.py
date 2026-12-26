@@ -122,7 +122,29 @@ def oauth_authorize():
     if not client:
         error = "Unknown client_id. Use dynamic registration or milkyway-mcp-public."
     elif redirect_uri and redirect_uri not in client_redirects(client):
-        if not (client_id.startswith("dyn-") and redirect_uri.startswith("https://")):
+        # Dynamic / public clients: accept https redirects and remember them (reconnect)
+        if client_id.startswith("dyn-") or client_id == "milkyway-mcp-public":
+            if redirect_uri.startswith("https://") or redirect_uri.startswith("http://localhost") or redirect_uri.startswith("http://127.0.0.1"):
+                try:
+                    from core.db import connect
+                    conn = connect()
+                    try:
+                        existing = client_redirects(client)
+                        if redirect_uri not in existing:
+                            existing.append(redirect_uri)
+                            conn.execute(
+                                "UPDATE oauth_clients SET redirect_uris=? WHERE client_id=?",
+                                ("\n".join(existing), client_id),
+                            )
+                            conn.commit()
+                            client = get_client(client_id) or client
+                    finally:
+                        conn.close()
+                except Exception as e:
+                    print("[milkyway] oauth redirect remember:", e)
+            else:
+                error = "redirect_uri is not registered for this client."
+        else:
             error = "redirect_uri is not registered for this client."
     elif response_type != "code":
         error = "Only response_type=code is supported."
@@ -132,7 +154,7 @@ def oauth_authorize():
         password = request.form.get("password") or ""
         user = authenticate_user(email, password)
         if not user:
-            error = "Invalid email or password. Default: admin@milkyway.local / admin123"
+            error = "Invalid email or password. Default: admin@milkyway.com / admin123"
         else:
             code = create_auth_code(
                 client_id=client_id,
@@ -189,7 +211,7 @@ def oauth_token():
             user_id=record["user_id"],
             client_id=record["client_id"],
             scope=record.get("scope") or "mcp",
-            access_hours=720,
+            access_hours=720 * 24,
         )
         return jsonify(tokens)
 
@@ -204,12 +226,27 @@ def oauth_token():
             ).fetchone()
             if not row:
                 return jsonify({"error": "invalid_grant"}), 400
+            # Rotate: drop previous tokens for this client/user so reconnect is clean
+            try:
+                conn.execute(
+                    "DELETE FROM oauth_tokens WHERE user_id=? AND client_id=? AND refresh_token != ?",
+                    (row["user_id"], row["client_id"], refresh),
+                )
+                conn.commit()
+            except Exception:
+                pass
             tokens = issue_tokens(
                 user_id=row["user_id"],
                 client_id=row["client_id"],
                 scope=row["scope"] or "mcp",
-                access_hours=720,
+                access_hours=720 * 24,  # long-lived for stable AI connections
             )
+            # Remove the used refresh token row after rotation
+            try:
+                conn.execute("DELETE FROM oauth_tokens WHERE refresh_token=?", (refresh,))
+                conn.commit()
+            except Exception:
+                pass
             return jsonify(tokens)
         finally:
             conn.close()

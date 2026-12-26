@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Database · Milkyway{% endblock %}
+{% block content %}
+<div class="page-header" style="margin-bottom:20px">
+  <div>
+    <h1 style="margin:0">Database</h1>
+    <p style="color:var(--text-muted);margin:6px 0 0">Export or import the full Milkyway SQLite database</p>
+  </div>
+</div>
+<div class="card" style="padding:20px;max-width:640px">
+  <p style="margin:0 0 8px"><strong>Current file</strong></p>
+  <code style="font-size:12px;word-break:break-all">{{ db_path }}</code>
+  <p style="color:var(--text-muted);font-size:13px;margin:8px 0 18px">Size: {{ (db_size / 1024)|round(1) }} KB</p>
+  <div style="display:flex;flex-wrap:wrap;gap:12px;margin-bottom:24px">
+    <a class="btn-primary" href="{{ url_for('database_export') }}">Export database</a>
+  </div>
+  <hr style="border:none;border-top:1px solid var(--border, #e5e5e5);margin:0 0 18px" />
+  <p style="margin:0 0 10px"><strong>Import database</strong></p>
+  <p style="color:#b91c1c;font-size:13px;margin:0 0 12px">This replaces the live database. Export a backup first.</p>
+  <form method="POST" action="{{ url_for('database_import') }}" enctype="multipart/form-data" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
+    <input type="file" name="file" accept=".db,.sqlite,.sqlite3" required />
+    <button class="btn-dark" type="submit" onclick="return confirm('Replace the entire database with this file?');">Import</button>
+  </form>
+</div>
+{% endblock %}

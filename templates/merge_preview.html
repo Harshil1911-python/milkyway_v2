@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Merge preview · Milkyway{% endblock %}
+{% block content %}
+<div class="page-header" style="margin-bottom:20px">
+  <div>
+    <h1 style="margin:0">Merge preview</h1>
+    <p style="color:var(--text-muted);margin:6px 0 0">How the selected memories look now vs after merge</p>
+  </div>
+  <div class="row" style="gap:10px">
+    <a class="btn-secondary" href="{{ url_for('memories', view='all') }}">Back to memories</a>
+  </div>
+</div>
+{% if not before %}
+<p>No memories selected. Open merge from the memories page.</p>
+{% else %}
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:18px">
+  <div>
+    <h2 style="font-size:1rem;margin:0 0 12px">Before ({{ before|length }} memories)</h2>
+    {% for m in before %}
+    <div class="card" style="margin-bottom:12px;padding:14px">
+      <div style="font-weight:700">{{ m.title }}</div>
+      <div style="font-size:12px;color:var(--text-muted);margin:4px 0 8px">{{ m.memory_id or ('#' ~ m.id) }}</div>
+      <pre style="white-space:pre-wrap;font-size:13px;margin:0;max-height:220px;overflow:auto">{{ m.preview }}</pre>
+    </div>
+    {% endfor %}
+  </div>
+  <div>
+    <h2 style="font-size:1rem;margin:0 0 12px">After merge</h2>
+    <div class="card" style="padding:14px">
+      <div style="font-weight:700">{{ after_title }}</div>
+      <div style="font-size:12px;color:var(--text-muted);margin:4px 0 8px">Combined content</div>
+      <pre style="white-space:pre-wrap;font-size:13px;margin:0;max-height:480px;overflow:auto">{{ after_body }}</pre>
+    </div>
+  </div>
+</div>
+{% endif %}
+<style>
+@media (max-width: 900px) {
+  div[style*="grid-template-columns:1fr 1fr"] { grid-template-columns: 1fr !important; }
+}
+</style>
+{% endblock %}

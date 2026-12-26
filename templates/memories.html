@@ -100,6 +100,7 @@
       <p class="merge-status" id="mergeStatus" hidden></p>
     </div>
     <footer class="nsw-foot">
+      <a href="#" id="mergeViewPreview" class="btn-secondary" style="text-decoration:none;display:inline-flex;align-items:center">View Merged</a>
       <button type="button" class="btn-secondary" id="mergeCancel">Cancel</button>
       <button type="button" class="btn-primary" id="mergeRun" disabled>Merge duplicates</button>
     </footer>
@@ -479,6 +480,29 @@
     var openBtn = document.getElementById('openMergeMem');
     var confirm = document.getElementById('mergeConfirmText');
     var run = document.getElementById('mergeRun');
+    var viewMerged = document.getElementById('mergeViewPreview');
+    if (viewMerged) {
+      viewMerged.addEventListener('click', function(e) {
+        e.preventDefault();
+        // Load duplicate groups then open preview with first group ids
+        fetch('/api/memories/merge-duplicates?preview=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dry_run: true }) })
+          .then(function(r){ return r.json(); })
+          .then(function(data){
+            var ids = [];
+            if (data && data.groups && data.groups.length) {
+              ids = data.groups[0].ids || data.groups[0] || [];
+            }
+            if (!ids.length && data && data.preview_ids) ids = data.preview_ids;
+            if (!ids.length) {
+              alert('No duplicate groups found to preview. Select memories or run detect first.');
+              return;
+            }
+            window.location.href = '/memories/merge-preview?ids=' + ids.join(',');
+          })
+          .catch(function(){ alert('Could not load merge preview'); });
+      });
+    }
+
     var status = document.getElementById('mergeStatus');
     function openM(on) { if (!modal) return; modal.hidden = !on; modal.setAttribute('aria-hidden', on ? 'false' : 'true'); }
     function sync() {

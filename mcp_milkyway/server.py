@@ -61,7 +61,10 @@ _server_kwargs = {
         "ONGOING:\n"
         "- Before answering about past facts, preferences, projects, or namespaces: "
         "call search_memories (semantic hybrid) or retrieve_memory(milk_id) or "
-        "retrieve_namespace(ns_id) or list_memories_in_namespace or load_hub_context.\n"        "- When the user gives a milk_* or ns_* id, call retrieve_memory / retrieve_namespace.\n"
+        "retrieve_namespace(ns_id) or list_memories_in_namespace or load_hub_context.\n"        "- milk_* and ns_* ids are REQUIRED when the user wants a specific memory or namespace.\n"
+        "- Always ask for milk_id or ns_id if the user refers to a memory/namespace without one.\n"
+        "- When the user gives a milk_* or ns_* id, call retrieve_memory / retrieve_namespace.\n"
+        "- You can merge memories with merge_memories when the user asks to combine duplicates.\n"
         "- Always set source_ai to your own name (e.g. Claude, ChatGPT, Grok).\n"
         "- Memories pushed to the Hub are shared with every AI connected to this server."
     ),
@@ -793,3 +796,62 @@ def create_mcp_asgi_app(path: str = "/mcp"):
         except Exception as e:
             errors.append(f"{attr}{kwargs}: {e}")
     raise RuntimeError("Could not create MCP HTTP app. Tried: " + "; ".join(errors))
+
+
+@mcp.tool()
+def merge_memories(memory_ids: str, new_title: str = "") -> dict:
+    """Merge two or more Hub memories into one. memory_ids: comma-separated milk_* ids or numeric ids.
+    milk_* ids are preferred. Returns the surviving memory id and removed ids.
+    """
+    init_app_tables()
+    raw = [x.strip() for x in (memory_ids or "").split(",") if x.strip()]
+    if len(raw) < 2:
+        return {"ok": False, "error": "Provide at least two memory ids (milk_* preferred), comma-separated."}
+    conn = connect()
+    try:
+        rows = []
+        for key in raw:
+            if key.startswith("milk_"):
+                r = conn.execute("SELECT * FROM memories WHERE lower(memory_id)=lower(?)", (key,)).fetchone()
+            else:
+                try:
+                    r = conn.execute("SELECT * FROM memories WHERE id=?", (int(key),)).fetchone()
+                except Exception:
+                    r = None
+            if r:
+                rows.append(dict(r))
+        if len(rows) < 2:
+            return {"ok": False, "error": "Need at least two valid memories to merge.", "resolved": len(rows)}
+        primary = rows[0]
+        parts = []
+        for r in rows:
+            title = r.get("title") or ""
+            content = (r.get("content") or "").strip()
+            mid = r.get("memory_id") or r.get("id")
+            parts.append(f"## {title} ({mid})\n{content}")
+        merged = "\n\n---\n\n".join(parts)
+        title = (new_title or primary.get("title") or "Merged memory")[:20]
+        conn.execute(
+            "UPDATE memories SET title=?, content=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+            (title, merged, primary["id"]),
+        )
+        removed = []
+        for r in rows[1:]:
+            try:
+                conn.execute("DELETE FROM memory_chunks WHERE memory_id=?", (r["id"],))
+            except Exception:
+                pass
+            conn.execute("DELETE FROM memories WHERE id=?", (r["id"],))
+            removed.append(r.get("memory_id") or r["id"])
+        conn.commit()
+        return {
+            "ok": True,
+            "kept_id": primary.get("memory_id") or primary["id"],
+            "kept_numeric_id": primary["id"],
+            "title": title,
+            "removed": removed,
+        }
+    finally:
+        conn.close()
+
+
